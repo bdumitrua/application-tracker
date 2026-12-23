@@ -104,6 +104,7 @@ Settings { timezone: string | null, all_day_reminder_time: "H:i",
 trashed) applications (for company-scope fields `values_count` and
 `usage_count` count live companies). `values_count` counts attached rows with a non-null
 value; `usage_count` counts applications whose value is or contains the option.
+`telegram_configured`: the instance has a bot token and the account a chat id.
 
 ## Endpoints (`/api`)
 
@@ -216,6 +217,8 @@ never returned (404 by id) and their reminders are not sent.
 - Move: `position` is the 0-based index in the target column after the
   move; the service rewrites positions of the affected column(s) 0..n.
 - Changing the status (move or PUT) adds a `status_change` comment.
+- Positions of the live applications of a column are always 0..n-1: a delete
+  and a status changed by PUT close the gap. The board counts on it.
 - Delete a status with live applications: 422 «Сначала перенесите отклики из
   этого статуса». The last status: 422 «Нельзя удалить последний статус».
 - Change of a field's type when `values_count > 0`: 422 «Тип поля нельзя
