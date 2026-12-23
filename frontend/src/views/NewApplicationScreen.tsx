@@ -5,6 +5,7 @@ import { StateMessage } from "@/components/ui/StateMessage";
 import { errorMessage } from "@/lib/api";
 import { newDraft } from "@/lib/applicationDraft";
 import { todayIso } from "@/lib/format";
+import { blockingError } from "@/lib/loadState";
 import { useDictionaries } from "@/lib/queries";
 
 /** Two steps: ?company= is missing — pick the company; set — the application */
@@ -14,11 +15,12 @@ export function NewApplicationScreen() {
   const stage = Number(params.get("stage")) || null;
   const companyId = Number(params.get("company")) || null;
 
-  if (dictionaries.error) {
+  const error = blockingError(dictionaries);
+  if (error) {
     return (
       <StateMessage
         kind="error"
-        text={errorMessage(dictionaries.error)}
+        text={errorMessage(error)}
         onRetry={() => void dictionaries.refetch()}
       />
     );

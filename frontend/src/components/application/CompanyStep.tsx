@@ -1,6 +1,7 @@
 import { ArrowLeft, LoaderCircle } from "lucide-react";
 import { useNavigate } from "react-router";
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
+import { useEditorData } from "@/hooks/useEditorData";
 import { errorMessage } from "@/lib/api";
 import { draftFromCompany, newCompanyDraft } from "@/lib/companyDraft";
 import { AFTER_SAVE } from "@/lib/leaveGuard";
@@ -19,12 +20,34 @@ type Props = {
 
 type Picked = { kind: "existing"; id: number } | { kind: "new"; name: string };
 
+type ExistingProps = Omit<
+  ComponentProps<typeof CompanyStepForm>,
+  "initial" | "companyId"
+> & { id: number };
+
+/** The picked company, once its current record is here */
+function ExistingCompanyStep({ id, ...form }: ExistingProps) {
+  const company = useCompany(id);
+  const { error, isReady } = useEditorData([company]);
+
+  if (error)
+    return <p className="text-sm text-danger">{errorMessage(error)}</p>;
+  if (!isReady || !company.data)
+    return <LoaderCircle className="size-5 animate-spin text-fg-subtle" />;
+  return (
+    <CompanyStepForm
+      {...form}
+      initial={draftFromCompany(company.data)}
+      companyId={company.data.id}
+    />
+  );
+}
+
 /** Step 1 of a new application: the company */
 export function CompanyStep({ dictionaries, stageId }: Props) {
   const navigate = useNavigate();
   const [picked, setPicked] = useState<Picked | null>(null);
   const options = useCompanyOptions();
-  const company = useCompany(picked?.kind === "existing" ? picked.id : null);
   const countries = options.data?.countries ?? [];
 
   const handleDone = (companyId: number) => {
@@ -34,12 +57,13 @@ export function CompanyStep({ dictionaries, stageId }: Props) {
 
   const renderBody = () => {
     if (picked === null) {
-      if (options.error)
-        return (
+      if (!options.data) {
+        return options.error ? (
           <p className="text-sm text-danger">{errorMessage(options.error)}</p>
+        ) : (
+          <LoaderCircle className="size-5 animate-spin text-fg-subtle" />
         );
-      if (!options.data)
-        return <LoaderCircle className="size-5 animate-spin text-fg-subtle" />;
+      }
       return (
         <CompanyFinder
           companies={options.data.companies}
@@ -60,17 +84,10 @@ export function CompanyStep({ dictionaries, stageId }: Props) {
         />
       );
     }
-    if (company.error)
-      return (
-        <p className="text-sm text-danger">{errorMessage(company.error)}</p>
-      );
-    if (!company.data)
-      return <LoaderCircle className="size-5 animate-spin text-fg-subtle" />;
     return (
-      <CompanyStepForm
-        key={company.data.id}
-        initial={draftFromCompany(company.data)}
-        companyId={company.data.id}
+      <ExistingCompanyStep
+        key={picked.id}
+        id={picked.id}
         dictionaries={dictionaries}
         countries={countries}
         onBack={() => setPicked(null)}

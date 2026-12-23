@@ -51,6 +51,31 @@ export function isSameContact(row: ContactInput, saved: ContactInput): boolean {
   );
 }
 
+/** An empty row is not sent */
+function isFilledContact(contact: ContactInput): boolean {
+  return contact.name.trim() !== "" || blankToNull(contact.value) !== null;
+}
+
+/** The React key of a contact row, new or saved */
+export function contactKey(contact: ContactInput): string {
+  return contact.key ?? `id-${contact.id}`;
+}
+
+/**
+ * The API counts contacts in the request, where empty rows are missing:
+ * "contacts.0.name" → "contacts.<row key>.name", which also stays with its row
+ * when the rows move.
+ */
+export function contactErrorPath(
+  path: string,
+  contacts: ContactInput[],
+): string {
+  const [list, index, ...rest] = path.split(".");
+  if (list !== "contacts" || index === undefined) return path;
+  const row = contacts.filter(isFilledContact)[Number(index)];
+  return row ? [list, contactKey(row), ...rest].join(".") : path;
+}
+
 /** The request body: blank strings become null, empty contacts are dropped */
 export function toCompanyInput(draft: CompanyInput): CompanyInput {
   return {
@@ -62,12 +87,12 @@ export function toCompanyInput(draft: CompanyInput): CompanyInput {
     about: blankToNull(draft.about),
     notes: blankToNull(draft.notes),
     contacts: draft.contacts
+      .filter(isFilledContact)
       .map(({ key: _key, ...contact }) => ({
         ...contact,
         name: contact.name.trim(),
         value: blankToNull(contact.value),
-      }))
-      .filter((contact) => contact.name !== "" || contact.value !== null),
+      })),
     field_values: normalizeFieldValues(draft.field_values),
   };
 }

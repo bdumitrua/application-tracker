@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { autoTitle, remindersForType, toActionInput } from "./actionDraft";
-import type { ActionInput, Settings } from "./types";
+import {
+  autoTitle,
+  remindersForType,
+  toActionInput,
+  withDefaultFields,
+} from "./actionDraft";
+import type {
+  ActionInput,
+  ActionType,
+  CustomField,
+  Dictionaries,
+  Settings,
+} from "./types";
 
 const draft = (patch: Partial<ActionInput>): ActionInput => ({
   type: "interview",
@@ -88,6 +99,51 @@ describe("toActionInput", () => {
       { id: 7, offset_minutes: 60, at: null },
       { offset_minutes: null, at: "2026-11-19 10:00" },
     ]);
+  });
+});
+
+describe("withDefaultFields", () => {
+  const field = (
+    id: number,
+    action_types: ActionType[],
+    patch: Partial<CustomField> = {},
+  ): CustomField => ({
+    id,
+    name: `Поле ${id}`,
+    type: "string",
+    scope: "action",
+    action_types,
+    is_default: true,
+    position: id,
+    values_count: 0,
+    options: [],
+    ...patch,
+  });
+  const dictionaries: Dictionaries = {
+    statuses: [],
+    sources: [],
+    resumes: [],
+    custom_fields: [
+      field(1, ["interview"]),
+      field(2, ["test_task"]),
+      field(3, ["test_task"], { type: "checkbox" }),
+      field(4, []),
+      field(5, ["test_task"], { is_default: false }),
+      field(6, [], { scope: "application" }),
+    ],
+  };
+
+  it("ACT-15 attaches the default fields of the new type and keeps what is filled in", () => {
+    expect(
+      withDefaultFields({ 1: "a", 2: "b" }, dictionaries, "test_task"),
+    ).toEqual({ 1: "a", 2: "b", 3: false, 4: null });
+  });
+
+  it("starts a new task with the fields of its type only", () => {
+    expect(withDefaultFields({}, dictionaries, "interview")).toEqual({
+      1: null,
+      4: null,
+    });
   });
 });
 

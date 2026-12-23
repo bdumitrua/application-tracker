@@ -4,6 +4,7 @@ import { StateMessage } from "@/components/ui/StateMessage";
 import { useListParams } from "@/hooks/useListParams";
 import { APPLICATION_LIST } from "@/lib/filters";
 import { errorMessage } from "@/lib/api";
+import { blockingError } from "@/lib/loadState";
 import { useApplications, useDictionaries } from "@/lib/queries";
 
 export function BoardScreen() {
@@ -11,7 +12,7 @@ export function BoardScreen() {
   const dictionaries = useDictionaries();
   // the board always shows the column order, whatever the table sort is
   const applications = useApplications(filters, { key: "stage", dir: "asc" });
-  const error = dictionaries.error ?? applications.error;
+  const error = blockingError(dictionaries, applications);
 
   return (
     <div className="flex h-[calc(100dvh-4rem)] min-h-0 flex-col md:h-dvh">

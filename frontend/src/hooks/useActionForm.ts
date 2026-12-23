@@ -3,11 +3,13 @@ import {
   DEFAULT_INTERVIEW_MINUTES,
   remindersForType,
   toActionInput,
+  withDefaultFields,
 } from "@/lib/actionDraft";
 import type {
   ActionDetails,
   ActionInput,
   ActionType,
+  Dictionaries,
   Settings,
 } from "@/lib/types";
 import { useRecordForm, type RecordForm } from "./useRecordForm";
@@ -19,12 +21,15 @@ type Binding = {
 };
 
 /**
- * Draft of the action form; `initial` is read once (remount to reset).
+ * Draft of the action form over the record `initial` was made from.
  * `companyNameOf` gives a company name by id, for the prefilled title.
  */
 export function useActionForm(
   initial: ActionInput,
-  settings: Settings,
+  {
+    settings,
+    dictionaries,
+  }: { settings: Settings; dictionaries: Dictionaries },
   isNew: boolean,
   companyNameOf: (id: number | null) => string | null,
 ) {
@@ -42,6 +47,10 @@ export function useActionForm(
 
   const changeType = (type: ActionType) => {
     set("type", type);
+    set(
+      "field_values",
+      withDefaultFields(draft.field_values, dictionaries, type),
+    );
     // they were about the fields of the old type
     form.clearErrors();
     if (isTitleAuto)

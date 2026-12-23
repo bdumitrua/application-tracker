@@ -9,6 +9,7 @@ import { useListParams } from "@/hooks/useListParams";
 import { APPLICATION_LIST } from "@/lib/filters";
 import { useStoredState } from "@/hooks/useStoredState";
 import { errorMessage } from "@/lib/api";
+import { blockingError } from "@/lib/loadState";
 import { useApplications, useDictionaries } from "@/lib/queries";
 import { buildColumns, DEFAULT_COLUMNS } from "@/lib/tableColumns";
 
@@ -21,7 +22,7 @@ export function TableScreen() {
     "table-columns",
     DEFAULT_COLUMNS,
   );
-  const error = dictionaries.error ?? applications.error;
+  const error = blockingError(dictionaries, applications);
   const allColumns = dictionaries.data ? buildColumns(dictionaries.data) : [];
   const columns = allColumns.filter((column) => visible.includes(column.id));
 

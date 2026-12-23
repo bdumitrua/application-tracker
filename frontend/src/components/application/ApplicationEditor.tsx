@@ -1,8 +1,8 @@
-import { useNavigate } from "react-router";
 import { useApplicationForm } from "@/hooks/useApplicationForm";
+import { useNavigateFromPage } from "@/hooks/useNavigateFromPage";
 import { useSaveShortcut } from "@/hooks/useSaveShortcut";
 import { errorMessage } from "@/lib/api";
-import { fieldsOf } from "@/lib/applicationDraft";
+import { draftFromApplication, fieldsOf } from "@/lib/applicationDraft";
 import { AFTER_SAVE } from "@/lib/leaveGuard";
 import { useDeleteApplication, useSaveApplication } from "@/lib/queries";
 import { toast } from "@/lib/toast";
@@ -31,7 +31,7 @@ export function ApplicationEditor({
   dictionaries,
   application,
 }: Props) {
-  const navigate = useNavigate();
+  const navigate = useNavigateFromPage();
   const form = useApplicationForm(initial);
   const save = useSaveApplication(application?.id ?? null);
   const remove = useDeleteApplication();
@@ -43,7 +43,7 @@ export function ApplicationEditor({
     const input = form.input;
     save.mutate(input, {
       onSuccess: (saved) => {
-        form.markSaved(input);
+        form.markSaved(input, draftFromApplication(saved));
         if (application) toast.success("Сохранено");
         else
           navigate(`/applications/${saved.id}`, {

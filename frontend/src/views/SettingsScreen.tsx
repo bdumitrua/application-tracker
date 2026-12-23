@@ -9,6 +9,7 @@ import { StateMessage } from "@/components/ui/StateMessage";
 import { useSettingsTab } from "@/hooks/useSettingsTab";
 import { errorMessage } from "@/lib/api";
 import { fieldsOf } from "@/lib/applicationDraft";
+import { blockingError } from "@/lib/loadState";
 import { useDictionaries, useSettings } from "@/lib/queries";
 
 /** Settings split into categories; the open one is kept in the location hash */
@@ -17,11 +18,12 @@ export function SettingsScreen() {
   const settings = useSettings();
   const { tab, setTab } = useSettingsTab();
 
-  if (dictionaries.error) {
+  const error = blockingError(dictionaries);
+  if (error) {
     return (
       <StateMessage
         kind="error"
-        text={errorMessage(dictionaries.error)}
+        text={errorMessage(error)}
         onRetry={() => void dictionaries.refetch()}
       />
     );

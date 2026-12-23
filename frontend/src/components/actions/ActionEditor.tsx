@@ -1,8 +1,8 @@
-import { useNavigate } from "react-router";
 import { useActionForm } from "@/hooks/useActionForm";
+import { useNavigateFromPage } from "@/hooks/useNavigateFromPage";
 import { useSaveShortcut } from "@/hooks/useSaveShortcut";
 import { useTaskFiles } from "@/hooks/useTaskFiles";
-import { actionFields } from "@/lib/actionDraft";
+import { actionFields, draftFromAction } from "@/lib/actionDraft";
 import { errorMessage } from "@/lib/api";
 import { ACTION_TYPE_LABELS } from "@/lib/labels";
 import { AFTER_SAVE } from "@/lib/leaveGuard";
@@ -42,11 +42,16 @@ export function ActionEditor({
   settings,
   action,
 }: Props) {
-  const navigate = useNavigate();
+  const navigate = useNavigateFromPage();
   const companies = useCompanyOptions();
   const companyNameOf = (id: number | null) =>
     companies.data?.companies.find((c) => c.id === id)?.name ?? null;
-  const form = useActionForm(initial, settings, action === null, companyNameOf);
+  const form = useActionForm(
+    initial,
+    { settings, dictionaries },
+    action === null,
+    companyNameOf,
+  );
   const save = useSaveAction(action?.id ?? null);
   const remove = useDeleteAction();
   const files = useTaskFiles(action?.id ?? null, action?.files ?? []);
@@ -73,7 +78,7 @@ export function ActionEditor({
       },
       {
         onSuccess: async (saved) => {
-          form.markSaved(input, (value) => ({
+          form.markSaved(input, draftFromAction(saved), (value) => ({
             ...value,
             reminders: adoptSavedIds(
               value.reminders,

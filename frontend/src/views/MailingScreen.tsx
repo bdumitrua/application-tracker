@@ -1,5 +1,6 @@
 import { MailingEditor } from "@/components/mailing/MailingEditor";
 import { StateMessage } from "@/components/ui/StateMessage";
+import { useEditorData } from "@/hooks/useEditorData";
 import { errorMessage } from "@/lib/api";
 import { useMailing } from "@/lib/mailingQueries";
 
@@ -7,18 +8,15 @@ type SavedProps = { id: number };
 
 function SavedMailingScreen({ id }: SavedProps) {
   const mailing = useMailing(id);
+  const { error, isReady, retry } = useEditorData([mailing]);
 
-  if (mailing.error) {
+  if (error) {
     return (
-      <StateMessage
-        kind="error"
-        text={errorMessage(mailing.error)}
-        onRetry={() => void mailing.refetch()}
-      />
+      <StateMessage kind="error" text={errorMessage(error)} onRetry={retry} />
     );
   }
-  if (!mailing.data) return <StateMessage kind="loading" />;
-  // the form reads its draft once: another mailing remounts it
+  if (!isReady || !mailing.data) return <StateMessage kind="loading" />;
+  // another mailing starts a form of its own
   return <MailingEditor key={mailing.data.id} mailing={mailing.data} />;
 }
 

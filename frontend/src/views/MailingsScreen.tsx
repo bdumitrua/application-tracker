@@ -5,6 +5,7 @@ import { TelegramAccountNotice } from "@/components/mailing/TelegramAccountNotic
 import { buttonVariants } from "@/components/ui/Button";
 import { StateMessage } from "@/components/ui/StateMessage";
 import { errorMessage } from "@/lib/api";
+import { blockingError } from "@/lib/loadState";
 import { splitMailings } from "@/lib/mailingDraft";
 import { useMailings } from "@/lib/mailingQueries";
 
@@ -15,11 +16,12 @@ const ROW_CLASS =
 export function MailingsScreen() {
   const mailings = useMailings();
 
-  if (mailings.error) {
+  const error = blockingError(mailings);
+  if (error) {
     return (
       <StateMessage
         kind="error"
-        text={errorMessage(mailings.error)}
+        text={errorMessage(error)}
         onRetry={() => void mailings.refetch()}
       />
     );

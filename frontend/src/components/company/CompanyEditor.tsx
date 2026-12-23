@@ -1,9 +1,9 @@
-import { useNavigate } from "react-router";
 import { useCompanyForm } from "@/hooks/useCompanyForm";
+import { useNavigateFromPage } from "@/hooks/useNavigateFromPage";
 import { useSaveShortcut } from "@/hooks/useSaveShortcut";
 import { errorMessage } from "@/lib/api";
 import { fieldsOf } from "@/lib/applicationDraft";
-import { isSameContact } from "@/lib/companyDraft";
+import { draftFromCompany, isSameContact } from "@/lib/companyDraft";
 import { AFTER_SAVE } from "@/lib/leaveGuard";
 import { useDeleteCompany, useSaveCompany } from "@/lib/queries";
 import { adoptSavedIds } from "@/lib/savedIds";
@@ -34,7 +34,7 @@ export function CompanyEditor({
   countries,
   company,
 }: Props) {
-  const navigate = useNavigate();
+  const navigate = useNavigateFromPage();
   const form = useCompanyForm(initial);
   const save = useSaveCompany(company?.id ?? null);
   const remove = useDeleteCompany();
@@ -46,7 +46,7 @@ export function CompanyEditor({
     const input = form.input;
     save.mutate(input, {
       onSuccess: (saved) => {
-        form.markSaved(input, (value) => ({
+        form.markSaved(input, draftFromCompany(saved), (value) => ({
           ...value,
           contacts: adoptSavedIds(
             value.contacts,

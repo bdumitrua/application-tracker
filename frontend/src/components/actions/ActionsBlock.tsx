@@ -60,7 +60,7 @@ export function ActionsBlock({ query, newParams }: Props) {
         </DropdownMenu.Root>
       }
     >
-      {actions.error ? (
+      {!actions.data && actions.error ? (
         <p className="text-sm text-danger">{errorMessage(actions.error)}</p>
       ) : list.length === 0 ? (
         <p className="text-sm text-fg-subtle">

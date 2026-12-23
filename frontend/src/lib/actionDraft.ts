@@ -1,6 +1,6 @@
 import {
   blankToNull,
-  defaultFieldValues,
+  emptyValue,
   normalizeFieldValues,
 } from "./applicationDraft";
 import { ACTION_TITLE_PREFIX } from "./labels";
@@ -13,6 +13,7 @@ import type {
   ActionType,
   CustomField,
   Dictionaries,
+  FieldValues,
   ReminderInput,
   Settings,
 } from "./types";
@@ -60,6 +61,18 @@ export function actionFields(
   );
 }
 
+/** The default fields of the type join the values a task already has */
+export function withDefaultFields(
+  values: FieldValues,
+  dictionaries: Dictionaries,
+  type: ActionType,
+): FieldValues {
+  const defaults = actionFields(dictionaries, type)
+    .filter((field) => field.is_default)
+    .map((field) => [field.id, emptyValue(field.type)] as const);
+  return { ...Object.fromEntries(defaults), ...values };
+}
+
 export function defaultReminders(
   settings: Settings,
   type: ActionType,
@@ -97,14 +110,6 @@ export function newActionDraft(
   settings: Settings,
 ): ActionInput {
   const isInterview = params.type === "interview";
-  const fieldIds = new Set(
-    actionFields(dictionaries, params.type).map((f) => f.id),
-  );
-  const field_values = Object.fromEntries(
-    Object.entries(defaultFieldValues(dictionaries, "action")).filter(([id]) =>
-      fieldIds.has(Number(id)),
-    ),
-  );
   return {
     type: params.type,
     title: autoTitle(params.type, params.companyName),
@@ -119,7 +124,7 @@ export function newActionDraft(
     contact_ids: [],
     reminders: defaultReminders(settings, params.type),
     recurrence: null,
-    field_values,
+    field_values: withDefaultFields({}, dictionaries, params.type),
   };
 }
 

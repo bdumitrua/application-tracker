@@ -1,5 +1,6 @@
 import { CompanyEditor } from "@/components/company/CompanyEditor";
 import { StateMessage } from "@/components/ui/StateMessage";
+import { useEditorData } from "@/hooks/useEditorData";
 import { errorMessage } from "@/lib/api";
 import { draftFromCompany } from "@/lib/companyDraft";
 import { useCompany, useCompanyOptions, useDictionaries } from "@/lib/queries";
@@ -10,26 +11,19 @@ export function CompanyScreen({ id }: Props) {
   const company = useCompany(id);
   const dictionaries = useDictionaries();
   const options = useCompanyOptions();
-  const error = company.error ?? dictionaries.error;
+  const { error, isReady, retry } = useEditorData([company], [dictionaries]);
 
   if (error) {
     return (
-      <StateMessage
-        kind="error"
-        text={errorMessage(error)}
-        onRetry={() => {
-          void company.refetch();
-          void dictionaries.refetch();
-        }}
-      />
+      <StateMessage kind="error" text={errorMessage(error)} onRetry={retry} />
     );
   }
-  if (!company.data || !dictionaries.data)
+  if (!isReady || !company.data || !dictionaries.data)
     return <StateMessage kind="loading" />;
 
   return (
     <CompanyEditor
-      // the form reads its initial draft once: a different record remounts it
+      // a different record starts a form of its own
       key={company.data.id}
       initial={draftFromCompany(company.data)}
       dictionaries={dictionaries.data}

@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
 import type { CompanyForm } from "@/hooks/useCompanyForm";
-import { moveItem, newContact } from "@/lib/companyDraft";
+import { contactKey, moveItem, newContact } from "@/lib/companyDraft";
+import { errorAt } from "@/lib/fieldErrors";
 import type { ContactInput } from "@/lib/types";
 import { FormSection } from "../application/FormSection";
 import { Button } from "../ui/Button";
@@ -12,10 +13,8 @@ type Props = { form: CompanyForm };
 export function ContactsSection({ form }: Props) {
   const contacts = form.draft.contacts;
   const setContacts = (next: ContactInput[]) => form.set("contacts", next);
-  const errorOf = (index: number) =>
-    form.errors[`contacts.${index}.name`] ??
-    form.errors[`contacts.${index}.value`] ??
-    form.errors[`contacts.${index}.id`];
+  const errorOf = (contact: ContactInput) =>
+    errorAt(form.errors, `contacts.${contactKey(contact)}`);
 
   const handleChange = (index: number, part: Partial<ContactInput>) =>
     setContacts(
@@ -45,14 +44,16 @@ export function ContactsSection({ form }: Props) {
       ) : (
         <ul className="flex flex-col gap-2">
           {contacts.map((contact, index) => (
-            <li key={contact.key ?? contact.id} className="flex flex-col gap-1">
+            <li key={contactKey(contact)} className="flex flex-col gap-1">
               <div className="flex items-center gap-1.5">
                 <Input
                   value={contact.name}
                   onChange={(e) =>
                     handleChange(index, { name: e.target.value })
                   }
-                  aria-invalid={Boolean(form.errors[`contacts.${index}.name`])}
+                  aria-invalid={Boolean(
+                    form.errors[`contacts.${contactKey(contact)}.name`],
+                  )}
                   placeholder="Анна, HR"
                   autoFocus={contact.id === undefined && contact.name === ""}
                   className="min-w-0 flex-1"
@@ -98,8 +99,8 @@ export function ContactsSection({ form }: Props) {
                   </Button>
                 </div>
               </div>
-              {errorOf(index) ? (
-                <span className="text-xs text-danger">{errorOf(index)}</span>
+              {errorOf(contact) ? (
+                <span className="text-xs text-danger">{errorOf(contact)}</span>
               ) : null}
             </li>
           ))}

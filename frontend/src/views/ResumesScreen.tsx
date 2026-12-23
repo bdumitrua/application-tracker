@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { StateMessage } from "@/components/ui/StateMessage";
 import { errorMessage } from "@/lib/api";
+import { blockingError } from "@/lib/loadState";
 import { useDictionaries, useResumeMutations } from "@/lib/queries";
 import { toast } from "@/lib/toast";
 
@@ -18,11 +19,12 @@ export function ResumesScreen() {
   const [newName, setNewName] = useState("");
   const onError = (error: unknown) => toast.error(errorMessage(error));
 
-  if (dictionaries.error) {
+  const loadError = blockingError(dictionaries);
+  if (loadError) {
     return (
       <StateMessage
         kind="error"
-        text={errorMessage(dictionaries.error)}
+        text={errorMessage(loadError)}
         onRetry={() => void dictionaries.refetch()}
       />
     );

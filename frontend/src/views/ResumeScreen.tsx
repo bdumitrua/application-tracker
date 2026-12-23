@@ -2,6 +2,7 @@ import { useSearchParams } from "react-router";
 import { ResumeEditor } from "@/components/resume/ResumeEditor";
 import { ResumeVersionView } from "@/components/resume/ResumeVersionView";
 import { StateMessage } from "@/components/ui/StateMessage";
+import { useEditorData } from "@/hooks/useEditorData";
 import { errorMessage } from "@/lib/api";
 import { useDictionaries, useResumeVersions } from "@/lib/queries";
 import { parseRecordId } from "@/lib/recordId";
@@ -14,21 +15,14 @@ export function ResumeScreen({ id }: Props) {
   const versionNumber = parseRecordId(params.get("version") ?? undefined);
   const dictionaries = useDictionaries();
   const versions = useResumeVersions(id);
-  const error = versions.error ?? dictionaries.error;
+  const { error, isReady, retry } = useEditorData([versions], [dictionaries]);
 
   if (error) {
     return (
-      <StateMessage
-        kind="error"
-        text={errorMessage(error)}
-        onRetry={() => {
-          void versions.refetch();
-          void dictionaries.refetch();
-        }}
-      />
+      <StateMessage kind="error" text={errorMessage(error)} onRetry={retry} />
     );
   }
-  if (!versions.data || !dictionaries.data)
+  if (!isReady || !versions.data || !dictionaries.data)
     return <StateMessage kind="loading" />;
   const resume = dictionaries.data.resumes.find((item) => item.id === id);
   const current = versions.data[0];

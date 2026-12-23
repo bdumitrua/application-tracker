@@ -14,6 +14,7 @@ import {
   type ActionFilters,
 } from "@/lib/actionBoard";
 import { errorMessage } from "@/lib/api";
+import { blockingError } from "@/lib/loadState";
 import { useActions, useCompanyOptions } from "@/lib/queries";
 
 // FullCalendar is large: it loads when a calendar is first shown
@@ -47,10 +48,11 @@ export function ActionsScreen() {
     ),
   );
 
-  const board = actions.error ? (
+  const error = blockingError(actions);
+  const board = error ? (
     <StateMessage
       kind="error"
-      text={errorMessage(actions.error)}
+      text={errorMessage(error)}
       onRetry={() => void actions.refetch()}
     />
   ) : actions.data ? (

@@ -9,6 +9,7 @@ import { useListParams } from "@/hooks/useListParams";
 import { useStoredState } from "@/hooks/useStoredState";
 import { errorMessage } from "@/lib/api";
 import { COMPANY_LIST } from "@/lib/companyFilters";
+import { blockingError } from "@/lib/loadState";
 import {
   useCompanies,
   useCompanyOptions,
@@ -28,7 +29,7 @@ export function CompaniesScreen() {
     "company-columns",
     DEFAULT_COMPANY_COLUMNS,
   );
-  const error = dictionaries.error ?? companies.error;
+  const error = blockingError(dictionaries, companies);
   const allColumns = dictionaries.data
     ? buildCompanyColumns(dictionaries.data)
     : [];

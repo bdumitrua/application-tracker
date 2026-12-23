@@ -1,5 +1,6 @@
 import { ActionEditor } from "@/components/actions/ActionEditor";
 import { StateMessage } from "@/components/ui/StateMessage";
+import { useEditorData } from "@/hooks/useEditorData";
 import { draftFromAction } from "@/lib/actionDraft";
 import { errorMessage } from "@/lib/api";
 import { useAction, useDictionaries, useSettings } from "@/lib/queries";
@@ -10,28 +11,23 @@ export function ActionScreen({ id }: Props) {
   const action = useAction(id);
   const dictionaries = useDictionaries();
   const settings = useSettings();
-  const error = action.error ?? dictionaries.error ?? settings.error;
+  const { error, isReady, retry } = useEditorData(
+    [action],
+    [dictionaries, settings],
+  );
 
   if (error) {
     return (
-      <StateMessage
-        kind="error"
-        text={errorMessage(error)}
-        onRetry={() => {
-          void action.refetch();
-          void dictionaries.refetch();
-          void settings.refetch();
-        }}
-      />
+      <StateMessage kind="error" text={errorMessage(error)} onRetry={retry} />
     );
   }
-  if (!action.data || !dictionaries.data || !settings.data) {
+  if (!isReady || !action.data || !dictionaries.data || !settings.data) {
     return <StateMessage kind="loading" />;
   }
 
   return (
     <ActionEditor
-      // the form reads its initial draft once: a different record remounts it
+      // a different record starts a form of its own
       key={action.data.id}
       initial={draftFromAction(action.data)}
       dictionaries={dictionaries.data}

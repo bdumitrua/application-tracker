@@ -1,6 +1,7 @@
 import { useSearchParams } from "react-router";
 import { ActionEditor } from "@/components/actions/ActionEditor";
 import { StateMessage } from "@/components/ui/StateMessage";
+import { useEditorData } from "@/hooks/useEditorData";
 import { newActionDraft } from "@/lib/actionDraft";
 import { errorMessage } from "@/lib/api";
 import { EMPTY_FILTERS } from "@/lib/filters";
@@ -27,27 +28,19 @@ export function NewActionScreen() {
     dir: "desc",
   });
   const applicationId = Number(params.get("application")) || null;
-  const error =
-    dictionaries.error ??
-    settings.error ??
-    companies.error ??
-    applications.error;
+  // the form binds to a record that may have been added a moment ago
+  const { error, isReady, retry } = useEditorData(
+    [applications, companies],
+    [dictionaries, settings],
+  );
 
   if (error) {
     return (
-      <StateMessage
-        kind="error"
-        text={errorMessage(error)}
-        onRetry={() => {
-          void dictionaries.refetch();
-          void settings.refetch();
-          void companies.refetch();
-          void applications.refetch();
-        }}
-      />
+      <StateMessage kind="error" text={errorMessage(error)} onRetry={retry} />
     );
   }
   if (
+    !isReady ||
     !dictionaries.data ||
     !settings.data ||
     !companies.data ||

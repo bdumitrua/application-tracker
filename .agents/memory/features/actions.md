@@ -18,6 +18,7 @@ ACT-9 reminders over 10 minutes late, of closed or hidden actions, or without a 
 ACT-10 a reminder that cannot be sent is tried 3 times, then marked failed and logged with its id; one whose message went out but whose answer from Telegram was lost counts as sent; a failure of one does not hold the others
 ACT-11 at most 5 files of at most 20 MB; they leave the disk with the file or the action
 ACT-12 dates of an action, of its series and of the calendar are from 1970 to 2200, else 422 «… должно быть датой с 1970 по 2200 год.»
+ACT-15 changing the type of a task attaches the default fields of the new type; values already filled in stay
 
 ## How it works
 

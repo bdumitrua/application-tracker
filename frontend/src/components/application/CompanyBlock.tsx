@@ -58,10 +58,10 @@ export function CompanyBlock({ form }: Props) {
             emptyText="Не найдено"
           />
         ) : null}
-        {company.error ? (
-          <p className="text-sm text-danger">{errorMessage(company.error)}</p>
-        ) : company.data ? (
+        {company.data ? (
           <CompanySummary company={company.data} />
+        ) : company.error ? (
+          <p className="text-sm text-danger">{errorMessage(company.error)}</p>
         ) : (
           <LoaderCircle className="size-5 animate-spin text-fg-subtle" />
         )}
