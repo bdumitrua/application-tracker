@@ -47,9 +47,9 @@ export const EMPTY_FILTERS: Filters = {
   cf: {},
 };
 
-export type Params = Pick<URLSearchParams, "get" | "forEach">;
+export type Params = Pick<URLSearchParams, "get" | "getAll" | "forEach">;
 
-export function list(params: Params, key: string): string[] {
+function list(params: Params, key: string): string[] {
   return (params.get(key) ?? "").split(",").filter(Boolean);
 }
 

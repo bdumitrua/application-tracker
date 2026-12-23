@@ -1,8 +1,8 @@
 // Companies tab filters, stored in the page URL like the board's:
-// ?q=…&country=Россия,Сербия&cf.4=7,8&sort=city&dir=desc
+// ?q=…&country=Россия&country=Сербия&cf.4=7,8&sort=city&dir=desc
+// Countries are repeated, not joined: a name may have a comma ("Корея, Республика")
 
 import {
-  list,
   parseCustomFilters,
   type ListCodec,
   type Params,
@@ -40,7 +40,7 @@ function isCompanySortKey(value: string): value is CompanySortKey {
 export function parseCompanyFilters(params: Params): CompanyFilters {
   return {
     q: params.get("q") ?? "",
-    country: list(params, "country"),
+    country: params.getAll("country").filter(Boolean),
     cf: parseCustomFilters(params),
   };
 }
@@ -59,8 +59,7 @@ export function companySearchParams(
 ): string {
   const params = new URLSearchParams();
   if (filters.q.trim()) params.set("q", filters.q.trim());
-  if (filters.country.length > 0)
-    params.set("country", filters.country.join(","));
+  for (const country of filters.country) params.append("country", country);
   for (const [fieldId, values] of Object.entries(filters.cf)) {
     if (values.length > 0) params.set(`cf.${fieldId}`, values.join(","));
   }

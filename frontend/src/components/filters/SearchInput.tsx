@@ -1,5 +1,5 @@
 import { Search, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 import { fieldClass } from "../ui/Input";
 
@@ -27,11 +27,20 @@ export function SearchInput({
     setText(value);
   }
 
+  // the page may be left within the pause: its address must not come back
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
+
   const handleChange = (next: string) => {
     setText(next);
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
-      setLastValue(next);
+      // the URL keeps no spaces around the text: a space before the next word is not a change from outside
+      setLastValue(next.trim());
       onChange(next);
     }, DEBOUNCE_MS);
   };
