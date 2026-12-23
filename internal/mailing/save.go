@@ -14,48 +14,48 @@ import (
 
 var errArchived = httpx.Refuse("mailing", "Рассылка в архиве")
 
+// loadEditable returns a mailing that may be changed.
+func loadEditable(ctx context.Context, conn db.Querier, userID, id int64) (*Mailing, error) {
+	found, err := load(ctx, conn, userID, id)
+	if err == nil && found.Status == Archived {
+		return nil, errArchived
+	}
+	return found, err
+}
+
 // save writes a sent mailing over an existing one, or adds it when id is 0. It returns the files to remove from the disk.
-func (s *Service) save(ctx context.Context, tx *sql.Tx, userID, id int64, in *httpx.Input) (saved *Mailing, dropped []string, err error) {
+func (s *Service) save(ctx context.Context, tx *sql.Tx, userID, id int64, sent *sentMailing) (saved *Mailing, dropped []string, err error) {
 	owner, err := settings.Load(ctx, tx, userID)
 	if err != nil {
 		return nil, nil, err
 	}
 	m, before := &Mailing{Status: Active}, Schedule{}
 	if id != 0 {
-		if m, err = load(ctx, tx, userID, id); err != nil {
+		if m, err = loadEditable(ctx, tx, userID, id); err != nil {
 			return nil, nil, err
-		}
-		if m.Status == Archived {
-			return nil, nil, errArchived
 		}
 		before = m.Schedule
 	}
-	sent, fileIDs := m.read(in)
-	if err := in.Err(); err != nil {
-		return nil, nil, err
-	}
-	if err := m.checkContent(len(fileIDs)); err != nil {
-		return nil, nil, err
-	}
+	m.Name, m.Format, m.SendMode, m.Text, m.Schedule = sent.Name, sent.Format, sent.SendMode, sent.Text, sent.Schedule
 	if s.hasPassed(m.Schedule, before, owner) {
 		return nil, nil, httpx.Refuse("schedule", "Это время уже прошло")
 	}
 	if err := s.write(ctx, tx, userID, m); err != nil {
 		return nil, nil, err
 	}
-	if dropped, err = bindFiles(ctx, tx, userID, m, fileIDs); err != nil {
+	if dropped, err = bindFiles(ctx, tx, userID, m, sent.fileIDs); err != nil {
 		return nil, nil, err
 	}
-	if err := s.replaceChats(ctx, tx, m, sent, before, owner); err != nil {
+	if err := s.replaceChats(ctx, tx, m, sent.chats, before, owner); err != nil {
 		return nil, nil, err
 	}
-	if err := in.Err(); err != nil {
+	if err := sent.in.Err(); err != nil {
 		return nil, nil, err
 	}
 	if m.Chats, err = chats(ctx, tx, m.ID); err != nil {
 		return nil, nil, err
 	}
-	if err := s.replan(ctx, tx, m, owner); err != nil {
+	if err := s.replan(ctx, tx, m, owner, owner.Location()); err != nil {
 		return nil, nil, err
 	}
 	saved, err = load(ctx, tx, userID, m.ID)
@@ -143,8 +143,11 @@ func (s *Service) replaceChats(ctx context.Context, tx *sql.Tx, m *Mailing, sent
 	return nil
 }
 
+// generalTopic is the topic every forum has; a post to the chat itself goes there.
+const generalTopic = 1
+
 func (c *chatInput) target() string {
-	topic := int64(0)
+	topic := int64(generalTopic)
 	if c.TopicID != nil {
 		topic = *c.TopicID
 	}
@@ -197,11 +200,15 @@ func (s *Service) saveChat(ctx context.Context, tx *sql.Tx, m *Mailing, sent *ch
 	if hasMoved || (old.Paused && !sent.Paused) {
 		values["consecutive_errors"] = 0
 	}
-	if hasMoved {
-		values["last_sent_at"], values["last_message_ids"] = nil, "[]"
-	}
 	if hasMoved || (sent.Paused && !old.Paused) {
 		if err := s.dropPending(ctx, tx, `chat_id = ?`, old.ID); err != nil {
+			return err
+		}
+	}
+	if hasMoved {
+		values["last_sent_at"], values["last_message_ids"], values["last_message_by"] = nil, "[]", nil
+		// A post in the place before does not hold the next slot
+		if err := db.Exec(ctx, tx, "forget the sends to another place", `UPDATE mailing_sends SET is_manual = 0 WHERE chat_id = ?`, old.ID); err != nil {
 			return err
 		}
 	}
@@ -226,13 +233,16 @@ func (s *Service) changeStatus(ctx context.Context, tx *sql.Tx, userID int64, m 
 	if err != nil {
 		return err
 	}
-	return s.replan(ctx, tx, m, owner)
+	return s.replan(ctx, tx, m, owner, owner.Location())
 }
 
 const unavailable = "Пропущено: рассылка или чат недоступны"
 
-// dropPending skips the sends that have not started; one that is going out right now finishes by itself.
+// dropPending skips the sends that have not started; one that is going out right now looks again itself before it posts.
+// Of a send whose files waited the text is out.
 func (s *Service) dropPending(ctx context.Context, tx *sql.Tx, where string, id int64) error {
-	return db.Exec(ctx, tx, "skip waiting sends", `UPDATE mailing_sends SET status = 'skipped', reason = ?
-		WHERE status = 'pending' AND attempted_at IS NULL AND `+where, unavailable, id)
+	return db.Exec(ctx, tx, "skip waiting sends", `UPDATE mailing_sends SET status = 'skipped', reason = ?,
+			warning = CASE WHEN message_ids = '[]' THEN warning ELSE concat_ws('. ', warning, ?) END,
+			files = CASE WHEN message_ids = '[]' THEN files ELSE '[]' END
+		WHERE status = 'pending' AND attempted_at IS NULL AND `+where, unavailable, textAlone, id)
 }

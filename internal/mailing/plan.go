@@ -48,23 +48,28 @@ func (s *Service) plan(m *Mailing, chat *Chat, owner *settings.Settings) {
 	chat.NextSendAt = &moment
 }
 
-// isStillPlanned tells whether the schedule still has the slot of a chat. An edit keeps it with its delay: planning again
-// from now would drop a slot whose time has passed and whose delayed send has not come yet.
-func (m *Mailing) isStillPlanned(chat *Chat, slot Slot, sendAt *string, owner *settings.Settings) bool {
+// isStillPlanned tells whether the plan of a chat, made in the time zone was, holds. An edit or new settings keep a slot
+// whose time has come and whose delay still runs: planning again from now would drop it without a trace.
+func (s *Service) isStillPlanned(m *Mailing, chat *Chat, slot Slot, sendAt *string, owner *settings.Settings, was *time.Location) bool {
 	if slot == "" || sendAt == nil || chat.handled >= slot {
 		return false
 	}
 	zone := owner.Location()
 	planned := slot.In(zone)
+	if m.scheduleOf(chat).Next(planned.Add(-time.Second), zone) != slot {
+		return false
+	}
+	if !slot.In(was).After(s.now()) {
+		return true
+	}
 	moment, err := db.ParseTime(*sendAt)
 	latest := planned.Add(time.Duration(owner.MailingJitter) * time.Minute)
-	return err == nil && m.scheduleOf(chat).Next(planned.Add(-time.Second), zone) == slot &&
-		!moment.Before(planned) && !moment.After(latest)
+	return err == nil && !moment.Before(planned) && !moment.After(latest)
 }
 
 // replan brings the planned times of all chats in line with the schedules, the pauses and the settings, and saves them
-// together with the status.
-func (s *Service) replan(ctx context.Context, tx *sql.Tx, m *Mailing, owner *settings.Settings) error {
+// together with the status. The time zone was is the one they were planned in.
+func (s *Service) replan(ctx context.Context, tx *sql.Tx, m *Mailing, owner *settings.Settings, was *time.Location) error {
 	type plan struct {
 		slot   Slot
 		sendAt *string
@@ -75,15 +80,20 @@ func (s *Service) replan(ctx context.Context, tx *sql.Tx, m *Mailing, owner *set
 		chat.planned, chat.NextSendAt = "", nil
 	}
 	if m.Status == Active || m.Status == Finished {
+		var others []*Chat
 		for _, chat := range m.Chats {
 			old := before[chat]
 			switch {
 			case chat.Paused:
-			case m.isStillPlanned(chat, old.slot, old.sendAt, owner):
+			case s.isStillPlanned(m, chat, old.slot, old.sendAt, owner, was):
 				chat.planned, chat.NextSendAt = old.slot, old.sendAt
 			default:
-				s.plan(m, chat, owner)
+				others = append(others, chat)
 			}
+		}
+		// After the plans that hold, so a chat of the same time joins their delay
+		for _, chat := range others {
+			s.plan(m, chat, owner)
 		}
 	}
 	for _, chat := range m.Chats {
@@ -141,7 +151,7 @@ func (s *Service) SettingsChanged(ctx context.Context, tx *sql.Tx, userID int64,
 		if err != nil {
 			return err
 		}
-		if err := s.replan(ctx, tx, m, after); err != nil {
+		if err := s.replan(ctx, tx, m, after, before.Location()); err != nil {
 			return err
 		}
 	}

@@ -67,8 +67,10 @@ type Chat struct {
 	NextSendAt        *string   `json:"next_send_at"`
 
 	lastMessageIDs []int
-	planned        Slot
-	handled        Slot
+	// lastMessageBy is the Telegram user who posted them, nil when it is not stored.
+	lastMessageBy *int64
+	planned       Slot
+	handled       Slot
 }
 
 // isSamePlace tells whether two states of a chat post to the same chat and topic.
@@ -121,6 +123,10 @@ type Service struct {
 	random   Random
 	// sending holds the accounts whose posts go out right now: they go one by one.
 	sending sync.Map
+	// turns hold one connection to Telegram for each account.
+	turns sync.Map
+	// quiet holds until when no notice goes to an account: the last one did not get through.
+	quiet sync.Map
 }
 
 // New returns the service; telegram and notifier may be nil.
@@ -183,14 +189,14 @@ func load(ctx context.Context, conn db.Querier, userID, id int64) (*Mailing, err
 func chats(ctx context.Context, conn db.Querier, mailingID int64) ([]*Chat, error) {
 	found := []*Chat{}
 	err := db.Each(ctx, conn, `SELECT id, peer_id, title, type, username, topic_id, topic_title, own_schedule, delete_previous,
-			paused_reason, consecutive_errors, last_sent_at, last_message_ids, planned_slot, next_send_at, handled_slot
+			paused_reason, consecutive_errors, last_sent_at, last_message_ids, last_message_by, planned_slot, next_send_at, handled_slot
 		FROM mailing_chats WHERE mailing_id = ? ORDER BY id`, []any{mailingID}, func(rows *sql.Rows) error {
 		one := &Chat{}
 		var peerID int64
 		var own, messages []byte
 		if err := rows.Scan(&one.ID, &peerID, &one.Title, &one.Type, &one.Username, &one.TopicID, &one.TopicTitle, &own,
-			&one.DeletePrevious, &one.PausedReason, &one.ConsecutiveErrors, &one.LastSentAt, &messages, &one.planned,
-			&one.NextSendAt, &one.handled); err != nil {
+			&one.DeletePrevious, &one.PausedReason, &one.ConsecutiveErrors, &one.LastSentAt, &messages, &one.lastMessageBy,
+			&one.planned, &one.NextSendAt, &one.handled); err != nil {
 			return err
 		}
 		one.PeerID, one.Paused = strconv.FormatInt(peerID, 10), one.PausedReason != nil

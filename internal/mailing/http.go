@@ -68,11 +68,21 @@ func (s *Service) saveSent(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	ctx := r.Context()
+	ctx, userID := r.Context(), account.Current(r.Context()).ID
+	if id != 0 {
+		if _, err := loadEditable(ctx, s.conn, userID, id); err != nil {
+			return err
+		}
+	}
+	// Before the transaction: a long text must not hold the database
+	sent, err := readMailing(in)
+	if err != nil {
+		return err
+	}
 	var saved *Mailing
 	var dropped []string
 	err = db.InTx(ctx, s.conn, func(tx *sql.Tx) error {
-		saved, dropped, err = s.save(ctx, tx, account.Current(ctx).ID, id, in)
+		saved, dropped, err = s.save(ctx, tx, userID, id, sent)
 		return err
 	})
 	if err != nil {

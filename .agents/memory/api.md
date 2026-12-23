@@ -343,8 +343,8 @@ MailingSend {
   chat_title, topic_title: string | null,
   planned_at: ISO, sent_at: ISO | null, status,
   reason: string | null,        // Russian, for failed and skipped
-  warning: string | null,       // Russian, e.g. the previous post was not deleted (MAIL-18)
-  link: string | null,          // https://t.me/<username>/<message id>, public chats only
+  warning: string | null,       // Russian, e.g. the previous post was not deleted (MAIL-18) or only the text is out (MAIL-33)
+  link: string | null,          // https://t.me/<username>/<message id>, public chats only; also of a failed send whose text is out
   format, text: string, file_names: string[]   // what was sent (snapshot)
 }
 Preview { text: string, entities: Entity[], visible_length: int }
@@ -380,6 +380,11 @@ Settings += { mailing_jitter_minutes: int (0..120, default 15),
 | GET | /telegram/account | | `TelegramAccount` |
 | GET | /telegram/dialogs | | `TelegramDialog[]`, only where the account may post (MAIL-9), Telegram's order; 422 «Аккаунт Telegram не подключён»; 503 «Telegram недоступен» |
 | GET | /telegram/dialogs/{peer_id}/topics | | `TelegramTopic[]` open topics of a forum |
+
+`send-self`, `dialogs` and `topics` wait up to 3 seconds for another request
+of the account to Telegram, then 503 «Telegram занят отправкой поста,
+попробуйте чуть позже» (MAIL-35); `GET /telegram/account` then answers with
+the last known state.
 
 MailingInput: `name`* (≤ 255), `format`*, `send_mode`*, `text` (≤ 16000 raw;
 MAIL-7, MAIL-8 on the visible length), `file_ids` (int[] ≤ 10, order = album

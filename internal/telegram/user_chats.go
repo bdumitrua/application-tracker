@@ -31,8 +31,12 @@ func (u *Users) readHashes(userID int64) (hashes, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read the known chats: %w", err)
 	}
-	if err := json.Unmarshal(stored, &known); err != nil {
-		return nil, fmt.Errorf("read the known chats: %w", err)
+	if json.Valid(stored) {
+		err = json.Unmarshal(stored, &known)
+	}
+	if err != nil || known == nil {
+		// A damaged file is as good as none: the dialogs bring the chats again
+		known = hashes{}
 	}
 	return known, nil
 }

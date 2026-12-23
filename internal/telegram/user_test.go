@@ -8,11 +8,13 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/gotd/td/bin"
 	"github.com/gotd/td/crypto"
+	"github.com/gotd/td/rpc"
 	"github.com/gotd/td/session"
 	"github.com/gotd/td/telegram/auth"
 	"github.com/gotd/td/tg"
@@ -52,6 +54,11 @@ func usersOf(t *testing.T, answer func(request bin.Encoder) (bin.Encoder, error)
 	}
 	return u, fake
 }
+
+// allow and ignore let a post go and forget its ids.
+func allow(mailing.Before) error { return nil }
+
+func ignore([]int) error { return nil }
 
 func dialogsPage() *tg.MessagesDialogs {
 	admin := &tg.Channel{ID: 3, AccessHash: 33, Title: "Свой канал", Broadcast: true, Photo: &tg.ChatPhotoEmpty{}}
@@ -158,7 +165,7 @@ func TestMAIL_6_ATextAndAnAlbumOfDocumentsGoToATopic(t *testing.T) {
 	err := u.Send(context.Background(), 1, mailing.Target{PeerID: -1001234567890, TopicID: 9}, []mailing.Message{
 		{Text: "Привет", Entities: []mailing.Entity{{Type: mailing.Bold, Length: 6}}},
 		{Text: "Подпись", Files: []mailing.Attachment{file("a.pdf"), file("b")}},
-	}, func(ids []int) error { posted = append(posted, ids...); return nil })
+	}, allow, func(ids []int) error { posted = append(posted, ids...); return nil })
 	if err != nil || !slices.Equal(posted, []int{101, 102, 103}) {
 		t.Fatalf("posted = %v, %v", posted, err)
 	}
@@ -173,19 +180,115 @@ func TestMAIL_6_ATextAndAnAlbumOfDocumentsGoToATopic(t *testing.T) {
 }
 
 func TestMAIL_18_MessagesAreDeletedInAChannelAndInAGroup(t *testing.T) {
-	u, fake := usersOf(t, func(request bin.Encoder) (bin.Encoder, error) {
-		if _, ok := request.(*tg.MessagesGetDialogsRequest); ok {
-			return dialogsPage(), nil
-		}
-		return &tg.MessagesAffectedMessages{}, nil
-	})
-	for _, peer := range []int64{-1000000000003, -7} {
-		if err := u.Delete(context.Background(), 1, peer, []int{5}); err != nil {
+	for peer, want := range map[int64]string{
+		-1000000000003: "*tg.ChannelsDeleteMessagesRequest", -7: "*tg.MessagesDeleteMessagesRequest",
+	} {
+		u, fake := usersOf(t, func(request bin.Encoder) (bin.Encoder, error) {
+			switch request.(type) {
+			case *tg.MessagesGetDialogsRequest:
+				return dialogsPage(), nil
+			case *tg.MessagesSendMessageRequest:
+				return &tg.Updates{}, nil
+			}
+			return &tg.MessagesAffectedMessages{}, nil
+		})
+		remove := func(chat mailing.Before) error { return chat.Delete(context.Background(), []int{5}) }
+		if err := u.Send(context.Background(), 1, mailing.Target{PeerID: peer}, []mailing.Message{{Text: "Привет"}}, remove, ignore); err != nil {
 			t.Fatal(err)
 		}
+		// The post goes out after the deletion
+		last := len(fake.requests) - 1
+		if got := fmt.Sprintf("%T %T", fake.requests[last-1], fake.requests[last]); got != want+" *tg.MessagesSendMessageRequest" {
+			t.Fatalf("requests = %s", got)
+		}
 	}
-	if got := fmt.Sprintf("%T %T", fake.requests[1], fake.requests[2]); got != "*tg.ChannelsDeleteMessagesRequest *tg.MessagesDeleteMessagesRequest" {
-		t.Fatalf("requests = %s", got)
+}
+
+func TestMAIL_31_AStopAfterTheUploadPostsNothing(t *testing.T) {
+	u, fake := usersOf(t, func(request bin.Encoder) (bin.Encoder, error) {
+		if _, ok := request.(*tg.UploadSaveFilePartRequest); ok {
+			return &tg.BoolTrue{}, nil
+		}
+		return nil, fmt.Errorf("unexpected request %T", request)
+	})
+	file := mailing.Attachment{Name: "cv.txt", Size: 1, Content: strings.NewReader("x")}
+	stop := errors.New("the mailing is paused")
+	err := u.Send(context.Background(), 1, mailing.Target{IsSelf: true}, []mailing.Message{{Files: []mailing.Attachment{file}}},
+		func(mailing.Before) error { return stop }, ignore)
+	if !errors.Is(err, stop) || len(fake.requests) != 1 {
+		t.Fatalf("error = %v after %d requests, want the stop after the upload", err, len(fake.requests))
+	}
+}
+
+func TestMAIL_30_OnlyAnAnswerOfTelegramIsAFailedPost(t *testing.T) {
+	for name, test := range map[string]struct {
+		answer error
+		want   string
+	}{
+		"a refusal":                          {tgerr.New(403, "CHAT_WRITE_FORBIDDEN"), "CHAT_WRITE_FORBIDDEN"},
+		"the number is known already":        {tgerr.New(500, "RANDOM_ID_DUPLICATE"), mailing.CodeLost},
+		"a failure inside Telegram":          {tgerr.New(500, "RPC_SEND_FAIL"), mailing.CodeLost},
+		"a timeout inside Telegram":          {tgerr.New(-503, "Timeout"), mailing.CodeLost},
+		"no answer in time":                  {context.DeadlineExceeded, mailing.CodeLost},
+		"an answer lost with the connection": {rpc.ErrResultLost, mailing.CodeLost},
+	} {
+		t.Run(name, func(t *testing.T) {
+			u, _ := usersOf(t, func(bin.Encoder) (bin.Encoder, error) { return nil, test.answer })
+			err := u.Send(context.Background(), 1, mailing.Target{IsSelf: true}, []mailing.Message{{Text: "Привет"}}, allow, ignore)
+			var refused *mailing.TelegramError
+			if !errors.As(err, &refused) || refused.Code != test.want {
+				t.Fatalf("error = %v, want %s", err, test.want)
+			}
+		})
+	}
+}
+
+func TestMAIL_30_ARefusalAfterADroppedConnectionIsUnknown(t *testing.T) {
+	for name, isDropped := range map[string]bool{"the connection held": false, "the connection dropped": true} {
+		t.Run(name, func(t *testing.T) {
+			drops := &atomic.Int64{}
+			u, fake := usersOf(t, func(bin.Encoder) (bin.Encoder, error) {
+				if isDropped {
+					drops.Add(1)
+				}
+				return nil, tgerr.New(420, "SLOWMODE_WAIT_30")
+			})
+			u.connect = func(ctx context.Context, _ int64, work func(ctx context.Context, api *tg.Client) error) error {
+				return work(ctx, tg.NewClient(doubtRepeatedPosts(drops, fake)))
+			}
+			err := u.Send(context.Background(), 1, mailing.Target{IsSelf: true}, []mailing.Message{{Text: "Привет"}}, allow, ignore)
+			var refused *mailing.TelegramError
+			if !errors.As(err, &refused) || (refused.Code == mailing.CodeLost) != isDropped {
+				t.Fatalf("error = %v, want it unknown = %v", err, isDropped)
+			}
+		})
+	}
+}
+
+func TestMAIL_30_APostIsUnknownWhenItsIDsAreNotKept(t *testing.T) {
+	u, _ := usersOf(t, func(bin.Encoder) (bin.Encoder, error) { return &tg.Updates{}, nil })
+	err := u.Send(context.Background(), 1, mailing.Target{IsSelf: true}, []mailing.Message{{Text: "Привет"}}, allow,
+		func([]int) error { return errors.New("the database is locked") })
+	var refused *mailing.TelegramError
+	if !errors.As(err, &refused) || refused.Code != mailing.CodeLost {
+		t.Fatalf("error = %v, want %s", err, mailing.CodeLost)
+	}
+}
+
+func TestMAIL_30_AFailureBeforeThePostIsNotUnknown(t *testing.T) {
+	failure := errors.New("the connection was closed")
+	u, _ := usersOf(t, func(bin.Encoder) (bin.Encoder, error) { return nil, failure })
+	file := mailing.Attachment{Name: "cv.txt", Size: 1, Content: strings.NewReader("x")}
+	err := u.Send(context.Background(), 1, mailing.Target{IsSelf: true}, []mailing.Message{{Files: []mailing.Attachment{file}}}, allow, ignore)
+	var refused *mailing.TelegramError
+	if err == nil || errors.As(err, &refused) {
+		t.Fatalf("a failed upload = %v, want the error as it is", err)
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	u, fake := usersOf(t, nil)
+	err = u.Send(ctx, 1, mailing.Target{IsSelf: true}, []mailing.Message{{Text: "Привет"}}, func(mailing.Before) error { stop(); return nil }, ignore)
+	if !errors.Is(err, context.Canceled) || len(fake.requests) != 0 {
+		t.Fatalf("a stop before the post = %v after %d requests, want the stop and none", err, len(fake.requests))
 	}
 }
 
@@ -258,6 +361,33 @@ func TestMAIL_1_AMissingSessionCountsAsRevoked(t *testing.T) {
 	}
 }
 
+func TestMAIL_37_ADamagedSessionCountsAsRevoked(t *testing.T) {
+	for name, content := range map[string]string{"empty": "", "cut off": `{"Version":1,"Data":{"Config":{"BlockedM`} {
+		t.Run(name, func(t *testing.T) {
+			u, _ := usersOf(t, nil)
+			u.connect = u.open
+			write := func() {
+				t.Helper()
+				if err := u.write(sessionName(1), []byte(content)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write()
+			_, err := u.Profile(context.Background(), 1)
+			var refused *mailing.TelegramError
+			if !errors.As(err, &refused) || !refused.IsRevoked {
+				t.Fatalf("error = %v, want a revoked session", err)
+			}
+			if err := u.Logout(context.Background(), 1); err != nil {
+				t.Fatalf("logout = %v, want the file deleted", err)
+			}
+			if _, err := u.root.Stat(sessionName(1)); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("the session after a logout = %v, want none", err)
+			}
+		})
+	}
+}
+
 func TestMAIL_29_AStoppedRequestIsNeverASuccess(t *testing.T) {
 	u, _ := usersOf(t, nil)
 	key, stored := (crypto.Key{1}).WithID(), &session.StorageMemory{}
@@ -298,7 +428,7 @@ func TestMAIL_22_AFloodWaitEndsAnUpload(t *testing.T) {
 	limited, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	file := mailing.Attachment{Name: "cv.txt", Size: 5, Content: strings.NewReader("hello")}
-	err := u.Send(limited, 1, mailing.Target{IsSelf: true}, []mailing.Message{{Files: []mailing.Attachment{file}}}, func([]int) error { return nil })
+	err := u.Send(limited, 1, mailing.Target{IsSelf: true}, []mailing.Message{{Files: []mailing.Attachment{file}}}, allow, ignore)
 	var refused *mailing.TelegramError
 	if !errors.As(err, &refused) || refused.Wait != 5*time.Minute {
 		t.Fatalf("error = %v, want a wait of 5 minutes", err)

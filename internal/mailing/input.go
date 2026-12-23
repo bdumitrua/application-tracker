@@ -40,10 +40,18 @@ type chatInput struct {
 	keepsPause bool
 }
 
-// read replaces the content of a mailing with what was sent.
-func (m *Mailing) read(in *httpx.Input) (chats []chatInput, fileIDs []int64) {
-	m.Name = in.Line("name", "Название")
-	m.Format, m.SendMode, m.Text = Plain, OnlyText, ""
+// sentMailing is a mailing as it was sent.
+type sentMailing struct {
+	Mailing
+	in      *httpx.Input
+	chats   []chatInput
+	fileIDs []int64
+}
+
+// readMailing reads a sent mailing and refuses one that cannot be posted.
+func readMailing(in *httpx.Input) (*sentMailing, error) {
+	m := &sentMailing{in: in}
+	m.Name, m.Format, m.SendMode = in.Line("name", "Название"), Plain, OnlyText
 	in.Required("format", "Формат")
 	if format := httpx.Enum(in, "format", "Формат", formats); format != nil {
 		m.Format = *format
@@ -61,13 +69,16 @@ func (m *Mailing) read(in *httpx.Input) (chats []chatInput, fileIDs []int64) {
 		}
 	}
 	for _, one := range in.Objects("chats", "Чаты", maxChats) {
-		chats = append(chats, readChat(one))
+		m.chats = append(m.chats, readChat(one))
 	}
-	fileIDs = in.IDs("file_ids", "Файлы")
-	if len(fileIDs) > maxFiles {
+	m.fileIDs = in.IDs("file_ids", "Файлы")
+	if len(m.fileIDs) > maxFiles {
 		in.Failf("file_ids", "Можно прикрепить не больше %d файлов.", maxFiles)
 	}
-	return chats, fileIDs
+	if err := in.Err(); err != nil {
+		return nil, err
+	}
+	return m, m.checkContent(len(m.fileIDs))
 }
 
 func readChat(in *httpx.Input) chatInput {

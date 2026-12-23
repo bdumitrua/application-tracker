@@ -9,8 +9,6 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -26,12 +24,20 @@ const (
 	// sendTimeout bounds one send with the upload of its files. It is shorter than sendWindow: a slow send of one account
 	// does not make the others too late.
 	sendTimeout = 5 * time.Minute
+	// postTime is what an upload must leave of sendTimeout: a post cut off by it would be neither out nor failed.
+	postTime = time.Minute
 	// shortWait is the longest flood wait after which a send is tried again.
 	shortWait = time.Minute
+	// manualHold is for how long a post by "send now" takes the place of the planned one.
+	manualHold = time.Hour
 
 	serverWasDown = "Пропущено: сервер был недоступен"
 	limitReached  = "Пропущено: дневной лимит"
+	justSent      = "Пропущено: пост только что отправлен"
 	cutOff        = "Сервер остановился во время отправки, пост мог выйти: проверьте чат"
+
+	textAlone         = "Текст опубликован, файлы не отправлены"
+	textAndMaybeFiles = "Текст опубликован, файлы могли не выйти"
 )
 
 // fileRef is a file of a sent post, as the log keeps it.
@@ -91,8 +97,18 @@ func (s *Service) messages(m *Mailing) (found []Message, done func(), err error)
 	}
 }
 
-// enqueue plans one send for each chat, in a random order with random pauses. Chats of a schedule that are too late are
-// logged as skipped.
+// isHeld tells whether a planned post of a chat would come next to another one: a send still waits or goes out, or "send
+// now" has posted there. A post that may be out counts as one.
+func (s *Service) isHeld(ctx context.Context, tx *sql.Tx, chatID int64) (bool, error) {
+	now := s.now()
+	return db.Exists(ctx, tx, `SELECT 1 FROM mailing_sends WHERE chat_id = ? AND (
+		(status = 'pending' AND coalesce(attempted_at, run_at) >= ?)
+		OR (is_manual = 1 AND (status IN ('sent', 'pending') OR is_uncertain = 1 OR message_ids <> '[]') AND coalesce(sent_at, attempted_at) > ?))`,
+		chatID, db.Time(now.Add(-sendWindow)), db.Time(now.Add(-manualHold)))
+}
+
+// enqueue plans one send for each chat, in a random order with random pauses. Chats of a schedule that are too late or
+// have just got a post are logged as skipped.
 func (s *Service) enqueue(ctx context.Context, tx *sql.Tx, userID int64, m *Mailing, chats []*Chat, owner *settings.Settings, isPlanned bool) error {
 	text, sent := m.content()
 	attached, err := encode(sent)
@@ -109,14 +125,23 @@ func (s *Service) enqueue(ctx context.Context, tx *sql.Tx, userID int64, m *Mail
 		values := map[string]any{
 			"user_id": userID, "mailing_id": m.ID, "chat_id": chat.ID, "batch_id": batch, "chat_title": chat.Title, "topic_title": chat.TopicTitle,
 			"planned_at": db.Time(now), "run_at": db.Time(runAt), "status": "pending", "format": string(m.Format), "text": text, "files": attached,
+			"is_manual": !isPlanned,
 		}
-		isLate := false
+		reason := ""
 		if isPlanned {
 			values["planned_at"] = db.Time(chat.planned.In(owner.Location()))
-			isLate = *chat.NextSendAt < db.Time(now.Add(-sendWindow))
+			isHeld, err := s.isHeld(ctx, tx, chat.ID)
+			switch {
+			case err != nil:
+				return err
+			case *chat.NextSendAt < db.Time(now.Add(-sendWindow)):
+				reason = serverWasDown
+			case isHeld:
+				reason = justSent
+			}
 		}
-		if isLate {
-			values["status"], values["reason"] = "skipped", serverWasDown
+		if reason != "" {
+			values["status"], values["reason"] = "skipped", reason
 		} else {
 			runAt = runAt.Add(s.pauseOf(owner))
 		}
@@ -203,7 +228,8 @@ func (s *Service) sendSelf(w http.ResponseWriter, r *http.Request) error {
 	limited, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
 	post := func() error {
-		return s.telegram.Send(limited, userID, Target{IsSelf: true}, messages, func([]int) error { return nil })
+		return s.telegram.Send(limited, userID, Target{IsSelf: true}, messages,
+			func(Before) error { return nil }, func([]int) error { return nil })
 	}
 	if err := s.ask(ctx, known, post, (*TelegramError).Reason); err != nil {
 		return err
@@ -216,7 +242,8 @@ func (s *Service) sendSelf(w http.ResponseWriter, r *http.Request) error {
 func (s *Service) Begin(ctx context.Context, working *sync.WaitGroup, failed func(err error)) error {
 	planning := s.dispatch(ctx)
 	accounts, err := db.IDs(ctx, s.conn, `SELECT user_id FROM mailing_sends WHERE status = 'pending'
-		UNION SELECT user_id FROM mailing_sends WHERE is_unreported = 1`)
+		UNION SELECT user_id FROM mailing_sends WHERE is_unreported = 1
+		UNION SELECT user_id FROM telegram_accounts WHERE is_unreported = 1`)
 	for _, userID := range accounts {
 		working.Go(func() {
 			if err := s.sendWaiting(ctx, userID); err != nil {
@@ -246,10 +273,7 @@ func (s *Service) sendWaiting(ctx context.Context, userID int64) error {
 		return nil
 	}
 	defer s.sending.Delete(userID)
-	// Only this function attempts sends, so an attempt without a result was cut off by a stop of the server. It may have
-	// been posted, and a second post in a public channel is worse than a missed one.
-	if err := db.Exec(ctx, s.conn, "close the sends that were cut off", `UPDATE mailing_sends SET status = 'failed', reason = ?, is_unreported = 1
-		WHERE user_id = ? AND status = 'pending' AND attempted_at IS NOT NULL`, cutOff, userID); err != nil {
+	if err := s.closeCutOff(ctx, userID); err != nil {
 		return err
 	}
 	for ctx.Err() == nil {
@@ -264,7 +288,36 @@ func (s *Service) sendWaiting(ctx context.Context, userID int64) error {
 		if len(due) == 0 {
 			return s.report(ctx, userID)
 		}
-		if err := s.sendOne(ctx, userID, due[0]); err != nil {
+		// A request of the interface may hold the connection; the next run of the job looks again
+		done, isFree := s.takeTurn(ctx, userID, 0)
+		if !isFree {
+			return nil
+		}
+		err = s.sendOne(ctx, userID, due[0])
+		done()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// closeCutOff records the sends that a stop of the server cut off: only sendWaiting attempts sends, so one without a
+// result is such. It may have been posted, and a second post in a public channel is worse than a missed one.
+func (s *Service) closeCutOff(ctx context.Context, userID int64) error {
+	ids, err := db.IDs(ctx, s.conn, `SELECT id FROM mailing_sends WHERE user_id = ? AND status = 'pending' AND attempted_at IS NOT NULL ORDER BY id`, userID)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err := db.InTx(ctx, s.conn, func(tx *sql.Tx) error {
+			a := &attempt{id: id, userID: userID, isCutOff: true, record: map[string]any{}}
+			if err := s.readAttempt(ctx, tx, a); err != nil {
+				return err
+			}
+			a.lose(cutOff)
+			return s.finish(ctx, tx, a, true)
+		}); err != nil {
 			return err
 		}
 	}
@@ -279,10 +332,20 @@ type attempt struct {
 	runAt      string
 	posted     []int
 	planned    []fileRef
+	warnings   []string
 	chat       *Chat
 	mailing    *Mailing
 	owner      *settings.Settings
 	account    *connection
+	// poster is the Telegram user of the connection, known once the files are uploaded.
+	poster int64
+	// isUploaded tells that the send started in time.
+	isUploaded bool
+	// stopped is why the post does not go out after the upload.
+	stopped string
+	// isUncertain tells that the post may be out.
+	isUncertain bool
+	isCutOff    bool
 	// record is what the row of the log gets.
 	record map[string]any
 }
@@ -308,18 +371,21 @@ func (s *Service) sendOne(ctx context.Context, userID, id int64) error {
 		return err
 	}
 	result := s.post(ctx, a)
-	if stopped := ctx.Err(); result != nil && stopped != nil {
-		// Nobody knows whether the post is out: the next start of the server closes it
-		return fmt.Errorf("send a post: %w", stopped)
-	}
+	stopped := ctx.Err()
 	// The post is out: its record is written even when the server stops now
 	ctx = context.WithoutCancel(ctx)
-	if result != nil {
+	switch {
+	case a.stopped != "":
+		a.skip(a.stopped)
+	case result == nil:
+		a.record["status"], a.record["sent_at"] = "sent", db.Time(s.now())
+	case stopped != nil:
+		// Nobody knows whether the post is out: the next start of the server closes it
+		return fmt.Errorf("send a post: %w", stopped)
+	default:
 		if err := s.explain(ctx, a, refused(ctx, result)); err != nil {
 			return err
 		}
-	} else {
-		a.succeed(db.Time(s.now()))
 	}
 	return db.InTx(ctx, s.conn, func(tx *sql.Tx) error { return s.finish(ctx, tx, a, true) })
 }
@@ -328,9 +394,13 @@ func (s *Service) readAttempt(ctx context.Context, tx *sql.Tx, a *attempt) error
 	var mailingID int64
 	var chatID *int64
 	var posted, planned []byte
-	if err := tx.QueryRowContext(ctx, `SELECT mailing_id, chat_id, batch_id, is_retry, run_at, message_ids, files FROM mailing_sends WHERE id = ?`, a.id).
-		Scan(&mailingID, &chatID, &a.batch, &a.isRetry, &a.runAt, &posted, &planned); err != nil {
+	var warning *string
+	if err := tx.QueryRowContext(ctx, `SELECT mailing_id, chat_id, batch_id, is_retry, run_at, message_ids, files, warning FROM mailing_sends WHERE id = ?`, a.id).
+		Scan(&mailingID, &chatID, &a.batch, &a.isRetry, &a.runAt, &posted, &planned, &warning); err != nil {
 		return fmt.Errorf("read a send: %w", err)
+	}
+	if warning != nil {
+		a.warnings = []string{*warning}
 	}
 	err := errors.Join(json.Unmarshal(posted, &a.posted), json.Unmarshal(planned, &a.planned))
 	if err != nil {
@@ -357,7 +427,7 @@ func (s *Service) skipReason(ctx context.Context, tx *sql.Tx, a *attempt) (strin
 	switch {
 	case a.chat == nil || a.chat.Paused || a.mailing.Status == Paused || a.mailing.Status == Archived:
 		return unavailable, nil
-	case a.runAt < db.Time(now.Add(-sendWindow)):
+	case !a.isUploaded && a.runAt < db.Time(now.Add(-sendWindow)):
 		return serverWasDown, nil
 	case !a.account.isConnected:
 		return disconnected, nil
@@ -396,57 +466,6 @@ func (s *Service) claim(ctx context.Context, tx *sql.Tx, a *attempt) error {
 	return db.Update(ctx, tx, "mailing_sends", a.id, values)
 }
 
-// post sends the messages of an attempt that are not out yet, after the previous post of the chat is deleted.
-func (s *Service) post(ctx context.Context, a *attempt) error {
-	limited, cancel := context.WithTimeout(ctx, sendTimeout)
-	defer cancel()
-	peer, _ := parsePeerID(a.chat.PeerID)
-	to := Target{PeerID: peer}
-	if a.chat.TopicID != nil {
-		to.TopicID = *a.chat.TopicID
-	}
-	messages, done, err := s.messages(a.mailing)
-	defer done()
-	if err != nil {
-		return &TelegramError{Code: "FILE_UNREADABLE"}
-	}
-	if len(a.posted) > 0 {
-		// The text went out before the wait. Its files go now, unless the mailing has other ones already
-		if _, now := a.mailing.content(); len(now) == 0 || !slices.Equal(now, a.planned) {
-			a.record["warning"], a.record["files"] = "Файлы не отправлены: рассылка изменилась", "[]"
-			return nil
-		}
-		messages = []Message{{Files: messages[len(messages)-1].Files}}
-	} else if a.chat.DeletePrevious && len(a.chat.lastMessageIDs) > 0 {
-		if err := s.telegram.Delete(limited, a.userID, peer, a.chat.lastMessageIDs); err != nil {
-			if refused(ctx, err).IsRevoked {
-				return err
-			}
-			a.record["warning"] = "Не удалось удалить предыдущий пост"
-		} else {
-			// The first try before a flood wait may have failed to delete it
-			a.record["warning"] = nil
-		}
-	}
-	return s.telegram.Send(limited, a.userID, to, messages, func(ids []int) error {
-		a.posted = append(a.posted, ids...)
-		posted, err := encode(a.posted)
-		if err != nil {
-			return err
-		}
-		return db.Update(context.WithoutCancel(ctx), s.conn, "mailing_sends", a.id, map[string]any{"message_ids": posted})
-	})
-}
-
-func (a *attempt) skip(reason string) { a.record["status"], a.record["reason"] = "skipped", reason }
-
-func (a *attempt) succeed(now string) {
-	a.record["status"], a.record["sent_at"] = "sent", now
-	if a.chat.Username != nil && len(a.posted) > 0 {
-		a.record["link"] = "https://t.me/" + *a.chat.Username + "/" + strconv.Itoa(a.posted[0])
-	}
-}
-
 // explain turns a refusal of Telegram into the record of an attempt. After a short wait the send is tried once more; a
 // long one holds all sends of the account.
 func (s *Service) explain(ctx context.Context, a *attempt, refusal *TelegramError) error {
@@ -454,10 +473,9 @@ func (s *Service) explain(ctx context.Context, a *attempt, refusal *TelegramErro
 		a.record["attempted_at"], a.record["is_retry"], a.record["run_at"] = nil, true, db.Time(s.now().Add(refusal.Wait))
 		return nil
 	}
-	if len(a.posted) > 0 {
-		a.record["files"] = "[]"
-	}
 	switch {
+	case refusal.Code == CodeLost:
+		a.lose(refusal.Reason())
 	case refusal.IsRevoked:
 		a.skip(disconnected)
 		return s.revoke(ctx, a.account)
@@ -465,12 +483,9 @@ func (s *Service) explain(ctx context.Context, a *attempt, refusal *TelegramErro
 		a.skip(waitReason(refusal.waitMinutes()))
 		return db.Exec(ctx, s.conn, "keep the wait of Telegram", `UPDATE telegram_accounts SET wait_until = ?, wait_minutes = ? WHERE user_id = ?`,
 			db.Time(s.now().Add(refusal.Wait)), refusal.waitMinutes(), a.userID)
-	case refusal.Code == "FILE_UNREADABLE":
-		a.record["reason"] = "Не удалось прочитать файлы рассылки"
 	default:
-		a.record["reason"] = refusal.Reason()
+		a.fail(refusal.Reason())
 	}
-	a.record["status"], a.record["is_unreported"] = "failed", true
 	return nil
 }
 
@@ -481,9 +496,10 @@ func (s *Service) finish(ctx context.Context, tx *sql.Tx, a *attempt, wasTried b
 	if err != nil {
 		return err
 	}
+	a.describe()
 	status, _ := a.record["status"].(string)
 	index := slices.IndexFunc(fresh.Chats, func(chat *Chat) bool { return a.chat != nil && chat.ID == a.chat.ID && chat.isSamePlace(a.chat) })
-	if index >= 0 && (status == "sent" || status == "failed") {
+	if index >= 0 && (status == "sent" || (status == "failed" && !a.isUncertain)) {
 		if err := s.finishChat(ctx, tx, a, fresh.Chats[index], status); err != nil {
 			return err
 		}
@@ -498,9 +514,13 @@ func (s *Service) finish(ctx context.Context, tx *sql.Tx, a *attempt, wasTried b
 	}
 	if status != "" && wasTried {
 		// The pause counts from the end of this post, however long it took
-		next := db.Time(s.now().Add(s.pauseOf(a.owner)))
-		if err := db.Exec(ctx, tx, "move the next send", `UPDATE mailing_sends SET run_at = max(run_at, ?) WHERE id =
-			(SELECT min(id) FROM mailing_sends WHERE batch_id = ? AND status = 'pending')`, next, a.batch); err != nil {
+		next, tooLate := db.Time(s.now().Add(s.pauseOf(a.owner))), ""
+		if a.isCutOff {
+			// The server was off: what is too late by now stays so
+			tooLate = db.Time(s.now().Add(-sendWindow))
+		}
+		if err := db.Exec(ctx, tx, "move the next send", `UPDATE mailing_sends SET run_at = max(run_at, ?) WHERE run_at >= ? AND id =
+			(SELECT min(id) FROM mailing_sends WHERE batch_id = ? AND status = 'pending' AND id <> ?)`, next, tooLate, a.batch, a.id); err != nil {
 			return err
 		}
 	}
@@ -509,14 +529,8 @@ func (s *Service) finish(ctx context.Context, tx *sql.Tx, a *attempt, wasTried b
 
 func (s *Service) finishChat(ctx context.Context, tx *sql.Tx, a *attempt, chat *Chat, status string) error {
 	if status == "sent" {
-		posted, err := encode(a.posted)
-		if err != nil {
-			return err
-		}
 		chat.ConsecutiveErrors = 0
-		return db.Update(ctx, tx, "mailing_chats", chat.ID, map[string]any{
-			"last_sent_at": a.record["sent_at"], "last_message_ids": posted, "consecutive_errors": 0,
-		})
+		return db.Update(ctx, tx, "mailing_chats", chat.ID, map[string]any{"last_sent_at": a.record["sent_at"], "consecutive_errors": 0})
 	}
 	chat.ConsecutiveErrors++
 	values := map[string]any{"consecutive_errors": chat.ConsecutiveErrors}
@@ -524,60 +538,9 @@ func (s *Service) finishChat(ctx context.Context, tx *sql.Tx, a *attempt, chat *
 		chat.Paused, chat.planned, chat.NextSendAt = true, "", nil
 		values["paused_reason"], values["planned_slot"], values["next_send_at"] = pausedByErrors, "", nil
 		a.record["is_auto_paused"] = true
-		if err := db.Exec(ctx, tx, "skip waiting sends", `UPDATE mailing_sends SET status = 'skipped', reason = ?
-			WHERE status = 'pending' AND chat_id = ? AND id <> ?`, unavailable, chat.ID, a.id); err != nil {
+		if err := s.dropPending(ctx, tx, `chat_id = ?`, chat.ID); err != nil {
 			return err
 		}
 	}
 	return db.Update(ctx, tx, "mailing_chats", chat.ID, values)
-}
-
-// report sends one message about the failures of each batch that has nothing left to send. They are marked first, so a
-// repeated run does not say it again.
-func (s *Service) report(ctx context.Context, userID int64) error {
-	type failure struct{ batch, line string }
-	var found []failure
-	err := db.InTx(ctx, s.conn, func(tx *sql.Tx) error {
-		const finished = ` FROM mailing_sends WHERE user_id = ? AND is_unreported = 1 AND batch_id NOT IN
-			(SELECT batch_id FROM mailing_sends WHERE user_id = ? AND status = 'pending')`
-		if err := db.Each(ctx, tx, `SELECT batch_id, chat_title, topic_title, reason, is_auto_paused`+finished+` ORDER BY id`, []any{userID, userID},
-			func(rows *sql.Rows) error {
-				var one failure
-				var title, reason string
-				var topic *string
-				var isPaused bool
-				err := rows.Scan(&one.batch, &title, &topic, &reason, &isPaused)
-				if topic != nil {
-					title += " / " + *topic
-				}
-				one.line = title + ": " + reason
-				if isPaused {
-					one.line += " (Пауза после ошибок)"
-				}
-				found = append(found, one)
-				return err
-			}); err != nil {
-			return err
-		}
-		if len(found) == 0 {
-			return nil
-		}
-		return db.Exec(ctx, tx, "mark reported failures", `UPDATE mailing_sends SET is_unreported = 0 WHERE id IN (SELECT id`+finished+`)`, userID, userID)
-	})
-	if err != nil {
-		return fmt.Errorf("collect failures: %w", err)
-	}
-	for len(found) > 0 {
-		batch, lines := found[0].batch, []string{"Рассылки: ошибки отправки"}
-		found = slices.DeleteFunc(found, func(one failure) bool {
-			if one.batch == batch {
-				lines = append(lines, one.line)
-			}
-			return one.batch == batch
-		})
-		if err := s.notify(ctx, userID, strings.Join(lines, "\n")); err != nil {
-			return err
-		}
-	}
-	return nil
 }

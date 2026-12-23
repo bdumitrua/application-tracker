@@ -29,13 +29,22 @@ type telegramFake struct {
 	errs                  []error
 	deleteErr, profileErr error
 	dialogs               []mailing.Dialog
+	// self is the Telegram user who is signed in.
+	self int64
+	// uploading runs while the files go up, before anything is posted; uploadErr is how that ends.
+	uploading func()
+	uploadErr error
 	// during runs while a message is going out.
 	during func()
 }
 
 func (f *telegramFake) Profile(context.Context, int64) (*mailing.Profile, error) {
+	return f.profile(), f.profileErr
+}
+
+func (f *telegramFake) profile() *mailing.Profile {
 	name := "Анна"
-	return &mailing.Profile{Name: &name}, f.profileErr
+	return &mailing.Profile{ID: f.self, Name: &name}
 }
 
 func (f *telegramFake) Dialogs(context.Context, int64) ([]mailing.Dialog, error) {
@@ -46,7 +55,18 @@ func (f *telegramFake) Topics(context.Context, int64, int64) ([]mailing.Topic, e
 	return []mailing.Topic{{ID: 1, Title: "Общее"}, {ID: 55, Title: "Вакансии"}}, nil
 }
 
-func (f *telegramFake) Send(ctx context.Context, userID int64, to mailing.Target, messages []mailing.Message, posted func(ids []int) error) error {
+func (f *telegramFake) Send(ctx context.Context, userID int64, to mailing.Target, messages []mailing.Message,
+	ready func(chat mailing.Before) error, posted func(ids []int) error,
+) error {
+	if f.uploading != nil {
+		f.uploading()
+	}
+	if f.uploadErr != nil {
+		return f.uploadErr
+	}
+	if err := ready(&openChat{f, to.PeerID}); err != nil {
+		return err
+	}
 	for _, message := range messages {
 		if f.during != nil {
 			f.during()
@@ -83,9 +103,17 @@ func (f *telegramFake) post(ctx context.Context, userID int64, to mailing.Target
 	return posted([]int{len(f.posts)})
 }
 
-func (f *telegramFake) Delete(_ context.Context, _, peerID int64, ids []int) error {
-	f.deleted = append(f.deleted, fmt.Sprint(peerID, ids))
-	return f.deleteErr
+// openChat is a chat before the first message of a post.
+type openChat struct {
+	*telegramFake
+	peerID int64
+}
+
+func (c *openChat) Self(context.Context) (*mailing.Profile, error) { return c.profile(), nil }
+
+func (c *openChat) Delete(_ context.Context, ids []int) error {
+	c.deleted = append(c.deleted, fmt.Sprint(c.peerID, ids))
+	return c.deleteErr
 }
 
 func code(name string) error { return &mailing.TelegramError{Code: name} }
@@ -105,7 +133,7 @@ type mailer struct {
 
 func newMailer(t *testing.T) *mailer {
 	t.Helper()
-	m := &mailer{telegram: &telegramFake{}, bot: &bot{}}
+	m := &mailer{telegram: &telegramFake{self: 7001}, bot: &bot{}}
 	m.Env = apptest.New(t, withBot(m.bot), func(config *app.Config) {
 		config.Telegram = m.telegram
 		config.Random = func(limit int64) int64 {
@@ -124,10 +152,17 @@ func (m *mailer) connect(t *testing.T, email string) *apptest.Client {
 	t.Helper()
 	client := m.SignedIn(t, email)
 	put(t, client, "/settings", object{"mailing_jitter_minutes": 0}).Want(t, http.StatusOK)
-	if err := m.App.Mailings.Connect(context.Background(), client.User.ID, &mailing.Profile{}); err != nil {
+	m.login(t, client.User.ID, m.telegram.self)
+	return client
+}
+
+// login signs an account in to Telegram as a Telegram user, as the command does.
+func (m *mailer) login(t *testing.T, userID, self int64) {
+	t.Helper()
+	m.telegram.self = self
+	if err := m.App.Mailings.Connect(context.Background(), userID, m.telegram.profile()); err != nil {
 		t.Fatal(err)
 	}
-	return client
 }
 
 // tick moves the clock and runs the job.
@@ -192,9 +227,7 @@ func TestMAIL_1_ARevokedSessionStopsTheMailingsAndIsReportedOnce(t *testing.T) {
 	want(t, "messages of the bot", m.bot.sent, []string{"42: Рассылки остановлены: аккаунт Telegram отключён"})
 	want(t, "the account", show(t, m.Client, "/telegram/account")["connected"], false)
 	// A login brings the account back
-	if err := m.App.Mailings.Connect(context.Background(), m.User.ID, &mailing.Profile{}); err != nil {
-		t.Fatal(err)
-	}
+	m.login(t, m.User.ID, m.telegram.self)
 	want(t, "the account after a login", show(t, m.Client, "/telegram/account")["connected"], true)
 }
 
@@ -247,9 +280,9 @@ func TestMAIL_13_and_14_ChatsOfOneTimeGoOneByOneWithPauses(t *testing.T) {
 	m.tick(t, 74*time.Minute)
 	m.wantPosts(t)
 	// The upload of the first post takes 10 minutes: the pause counts from its end
-	m.telegram.during = func() { m.Clock.Add(10 * time.Minute) }
+	m.telegram.uploading = func() { m.Clock.Add(10 * time.Minute) }
 	m.tick(t, time.Minute)
-	m.telegram.during = nil
+	m.telegram.uploading = nil
 	m.tick(t, 119*time.Second)
 	m.wantPosts(t, "1 2/0: Привет!")
 	m.tick(t, time.Second)
@@ -500,8 +533,10 @@ func TestMAIL_29_ASendCutOffByAStopIsNotPostedAgain(t *testing.T) {
 		t.Fatalf("error = %v, want the stop", err)
 	}
 	m.telegram.during = nil
+	// The next chat waits for the pause as after any other post
 	m.tick(t, time.Minute)
-	m.tick(t, time.Minute)
+	m.wantPosts(t)
+	m.tick(t, 2*time.Minute)
 	m.wantPosts(t, "1 1/0: Привет!")
 	m.wantLog(t, id, "Чат 1 sent", "Чат 2 failed Сервер остановился во время отправки, пост мог выйти: проверьте чат")
 	want(t, "messages of the bot", len(m.bot.sent), 1)

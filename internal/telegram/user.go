@@ -6,10 +6,12 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/gotd/td/session"
@@ -37,6 +39,8 @@ type Users struct {
 	root *os.Root
 	// connect runs work as the Telegram user of an account; tests replace it.
 	connect func(ctx context.Context, userID int64, work func(ctx context.Context, api *tg.Client) error) error
+	// tune changes the options of the library; only tests set it, to reach a server of their own.
+	tune func(options *telegram.Options)
 }
 
 // NewUsers returns the Telegram users with sessions in the data folder; id and hash are the keys of the Telegram API.
@@ -57,11 +61,20 @@ func NewUsers(id int, hash, dataDir string) (*Users, error) {
 func sessionName(userID int64) string { return strconv.FormatInt(userID, 10) + ".session" }
 
 func (u *Users) client(storage telegram.SessionStorage) *telegram.Client {
-	return telegram.NewClient(u.id, u.hash, telegram.Options{
+	drops := &atomic.Int64{}
+	options := telegram.Options{
 		SessionStorage: storage, NoUpdates: true,
 		// The list of active sessions in Telegram shows it
 		Device: telegram.DeviceConfig{DeviceModel: "Application tracker", AppVersion: version.Version},
-	})
+		OnDead: func(error) { drops.Add(1) },
+		Middlewares: []telegram.Middleware{telegram.MiddlewareFunc(func(next tg.Invoker) telegram.InvokeFunc {
+			return doubtRepeatedPosts(drops, next)
+		})},
+	}
+	if u.tune != nil {
+		u.tune(&options)
+	}
+	return telegram.NewClient(u.id, u.hash, options)
 }
 
 func (u *Users) open(ctx context.Context, userID int64, work func(ctx context.Context, api *tg.Client) error) error {
@@ -72,7 +85,13 @@ func (u *Users) open(ctx context.Context, userID int64, work func(ctx context.Co
 	if err != nil {
 		return fmt.Errorf("read a Telegram session: %w", err)
 	}
-	client := u.client(&sessionFile{users: u, name: sessionName(userID), known: stored})
+	file := &sessionFile{users: u, name: sessionName(userID), known: stored}
+	if _, err := (&session.Loader{Storage: file}).Load(ctx); err != nil {
+		// Nothing can use or end such a session: only a new login helps
+		slog.WarnContext(ctx, "a Telegram session file is damaged", "account", userID, "error", err)
+		return &mailing.TelegramError{Code: "SESSION_DAMAGED", IsRevoked: true}
+	}
+	client := u.client(file)
 	return run(ctx, client, func(ctx context.Context) error { return work(ctx, client.API()) })
 }
 
@@ -154,11 +173,19 @@ func (f *sessionFile) StoreSession(_ context.Context, data []byte) error {
 
 var _ session.Storage = (*sessionFile)(nil)
 
-// write replaces a file at once: a stop in between leaves the old one. Only this user may read it.
+// write replaces a file at once: a stop or a power cut in between leaves the old one. Only this user may read it.
 func (u *Users) write(name string, data []byte) error {
 	draft := name + "." + rand.Text() + ".new"
-	if err := errors.Join(u.root.WriteFile(draft, data, 0o600), u.root.Rename(draft, name)); err != nil {
-		return fmt.Errorf("save a Telegram session: %w", err)
+	file, err := u.root.OpenFile(draft, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err == nil {
+		_, err = file.Write(data)
+		err = errors.Join(err, file.Sync(), file.Close())
+	}
+	if err == nil {
+		err = u.root.Rename(draft, name)
+	}
+	if err != nil {
+		return fmt.Errorf("save a Telegram session: %w", errors.Join(err, u.forget(draft)))
 	}
 	return nil
 }
@@ -190,7 +217,7 @@ func profile(ctx context.Context, api *tg.Client) (*mailing.Profile, error) {
 	for _, one := range users {
 		if user, ok := one.(*tg.User); ok {
 			return &mailing.Profile{
-				Name: optional(strings.TrimSpace(user.FirstName + " " + user.LastName)), Username: optional(publicName(user.Username, user.Usernames)),
+				ID: user.ID, Name: optional(strings.TrimSpace(user.FirstName + " " + user.LastName)), Username: optional(publicName(user.Username, user.Usernames)),
 			}, nil
 		}
 	}

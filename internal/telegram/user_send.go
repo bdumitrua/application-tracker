@@ -7,12 +7,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime"
 	"net/http"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 
+	"github.com/gotd/td/bin"
+	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/telegram/uploader"
 	"github.com/gotd/td/tg"
 	"github.com/gotd/td/tgerr"
@@ -24,8 +27,12 @@ import (
 const generalTopic = 1
 
 // Send posts messages one after another. All files are uploaded first: a failed upload leaves no half of a post behind.
-func (u *Users) Send(ctx context.Context, userID int64, to mailing.Target, messages []mailing.Message, posted func(ids []int) error) error {
-	return u.request(ctx, userID, func(ctx context.Context, api *tg.Client) error {
+func (u *Users) Send(ctx context.Context, userID int64, to mailing.Target, messages []mailing.Message,
+	ready func(chat mailing.Before) error, posted func(ids []int) error,
+) error {
+	// Set while a message is on its way: the request was issued and its outcome is neither known nor kept yet
+	isUnknown := false
+	err := u.request(ctx, userID, func(ctx context.Context, api *tg.Client) error {
 		var peer tg.InputPeerClass = &tg.InputPeerSelf{}
 		if !to.IsSelf {
 			var err error
@@ -40,17 +47,54 @@ func (u *Users) Send(ctx context.Context, userID int64, to mailing.Target, messa
 				return err
 			}
 		}
+		if err := ready(&openChat{api, peer}); err != nil {
+			return err
+		}
 		for i, message := range messages {
+			if ctx.Err() != nil {
+				return context.Cause(ctx)
+			}
+			isUnknown = true
 			ids, err := post(ctx, api, peer, to.TopicID, message, uploads[i])
 			if err != nil {
+				isUnknown = !isRefused(err)
 				return err
 			}
 			if err := posted(ids); err != nil {
 				return err
 			}
+			isUnknown = false
 		}
 		return nil
 	})
+	if err != nil && isUnknown {
+		slog.WarnContext(ctx, "nobody knows whether a post is out", "error", err)
+		return &mailing.TelegramError{Code: mailing.CodeLost}
+	}
+	return err
+}
+
+// isRefused tells whether Telegram answered that a message is not posted. A failure inside Telegram says nothing about
+// it, and a number that is known already means that an earlier copy of the request got through.
+func isRefused(err error) bool {
+	answer, ok := tgerr.As(err)
+	return ok && answer.Type != "RANDOM_ID_DUPLICATE" && answer.Code >= 300 && answer.Code < 500
+}
+
+// doubtRepeatedPosts hides the refusal of a post when the connection dropped meanwhile. The library then sends the
+// request again, and what Telegram answers to the second copy, such as a slow mode, may be caused by the first.
+func doubtRepeatedPosts(drops *atomic.Int64, next tg.Invoker) telegram.InvokeFunc {
+	return func(ctx context.Context, input bin.Encoder, output bin.Decoder) error {
+		before := drops.Load()
+		err := next.Invoke(ctx, input, output)
+		switch input.(type) {
+		case *tg.MessagesSendMessageRequest, *tg.MessagesSendMediaRequest, *tg.MessagesSendMultiMediaRequest:
+			if err != nil && drops.Load() != before {
+				return errors.New("the connection dropped during a post: " + err.Error())
+			}
+		}
+		return err
+	}
 }
 
 // upload sends files to Telegram as documents. The ones of an album must be stored there before they are posted.
@@ -238,24 +282,33 @@ func entities(marks []mailing.Entity) []tg.MessageEntityClass {
 	return found
 }
 
-// Delete removes messages of a chat for everyone.
-func (u *Users) Delete(ctx context.Context, userID, peerID int64, messageIDs []int) error {
+// openChat is the chat of a post that is about to go out, over the connection of the post.
+type openChat struct {
+	api  *tg.Client
+	peer tg.InputPeerClass
+}
+
+// Self asks Telegram who is about to post: the session may have changed since the account was read.
+func (c *openChat) Self(ctx context.Context) (*mailing.Profile, error) {
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
+	found, err := profile(ctx, c.api)
+	return found, refusal(err)
+}
+
+// Delete removes messages of the chat for everyone.
+func (c *openChat) Delete(ctx context.Context, messageIDs []int) error {
 	ctx, cancel := context.WithTimeout(ctx, deleteTimeout)
 	defer cancel()
-	return u.request(ctx, userID, func(ctx context.Context, api *tg.Client) error {
-		peer, err := u.peer(ctx, api, userID, peerID)
-		if err != nil {
-			return err
-		}
-		if channel, ok := peer.(*tg.InputPeerChannel); ok {
-			_, err = api.ChannelsDeleteMessages(ctx, &tg.ChannelsDeleteMessagesRequest{
-				Channel: &tg.InputChannel{ChannelID: channel.ChannelID, AccessHash: channel.AccessHash}, ID: messageIDs,
-			})
-			return err
-		}
-		_, err = api.MessagesDeleteMessages(ctx, &tg.MessagesDeleteMessagesRequest{Revoke: true, ID: messageIDs})
-		return err
-	})
+	var err error
+	if channel, ok := c.peer.(*tg.InputPeerChannel); ok {
+		_, err = c.api.ChannelsDeleteMessages(ctx, &tg.ChannelsDeleteMessagesRequest{
+			Channel: &tg.InputChannel{ChannelID: channel.ChannelID, AccessHash: channel.AccessHash}, ID: messageIDs,
+		})
+	} else {
+		_, err = c.api.MessagesDeleteMessages(ctx, &tg.MessagesDeleteMessagesRequest{Revoke: true, ID: messageIDs})
+	}
+	return refusal(err)
 }
 
 var _ mailing.Telegram = (*Users)(nil)

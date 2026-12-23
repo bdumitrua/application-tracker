@@ -23,7 +23,7 @@ MAIL-14 chats due at the same planned time go one by one in random order with a 
 MAIL-15 sends today (all mailings, `settings.timezone`) reached the daily limit → the rest are logged «Пропущено: дневной лимит» and not sent later
 MAIL-16 a send not started within 10 minutes of its time (server was off) → logged «Пропущено: сервер был недоступен», never sent later; the next one follows the schedule
 MAIL-17 a paused mailing or chat sends nothing, and sends missed during the pause are not sent later; no future sends left in any chat (every «Один раз» done) → mailing «Завершена»
-MAIL-18 «Удалять предыдущий пост» on → the messages of that chat's previous successful send are deleted first; a failed delete is logged as a warning and the new post still goes
+MAIL-18 «Удалять предыдущий пост» on → the messages of that chat's previous post, also of one that went out in part, are deleted before the new one; a failed delete is logged as a warning and the new post still goes
 MAIL-19 «Отправить сейчас» sends to all active chats of the mailing at once, with the pauses, the limit and the checks of MAIL-14..15; a chat whose send still waits gets no second one, so a repeated request changes nothing
 MAIL-20 «Отправить себе» posts to the account's «Избранное»; not logged, not counted in the daily limit
 MAIL-21 a send fails (no rights, slow mode, not a member, chat deleted) → log status «Ошибка» with a reason in Russian; the next chat still goes
@@ -34,7 +34,15 @@ MAIL-25 mailing card «Журнал», newest first: time, chat, status, link to
 MAIL-26 a mailing with log rows cannot be deleted (422 «В журнале рассылки есть записи, её можно только отправить в архив»), only archived; one without rows is deleted with its files after a confirm
 MAIL-27 «В архив» → the mailing sends nothing and moves to a collapsed «Архив (N)» below the list; «Вернуть из архива» brings it back paused
 MAIL-28 settings category «Рассылки»: jitter (default 15 min), pause between chats (default 30–120 s), daily limit (default 20 sends), error threshold (default 3)
-MAIL-29 the server stops while a post goes out → after the start the send is logged «Ошибка» «Сервер остановился во время отправки, пост мог выйти: проверьте чат» and not posted again; overlapping ticks post once
+MAIL-29 the server stops while a post goes out → after the start the send is logged «Ошибка» «Сервер остановился во время отправки, пост мог выйти: проверьте чат» and not posted again; overlapping ticks post once; the chats after it in the batch go on, a «Один раз» mailing becomes «Завершена»
+MAIL-30 the connection is lost after a post was handed to Telegram → the send is logged «Ошибка» «Связь с Telegram прервалась во время отправки, пост мог выйти: проверьте чат», is not repeated and not counted for MAIL-23, and the bot tells about it; a failure before that (no connection, a failed upload) is an ordinary error
+MAIL-31 the files are uploaded first; then the mailing, the chat, the account and the time are looked at again: paused, archived, removed, disconnected → «Пропущено …»; less than a minute of the 5 left → «Ошибка» «Файлы загружались слишком долго, пост не отправлен»; the previous post is deleted only after that, right before the new one
+MAIL-32 previous posts made by another Telegram user are never deleted: warning «Предыдущий пост не удалён: он из другого аккаунта Telegram»; after a new login as the same user they still are
+MAIL-33 «Текст и файлы отдельно», the text is out and the files fail → «Ошибка» with the reason and the warning «Текст опубликован, файлы не отправлены» («файлы могли не выйти» when that is unknown); the next post deletes that text by MAIL-18
+MAIL-34 a planned send while another one to the chat still waits, or less than 60 minutes after «Отправить сейчас» posted there → logged «Пропущено: пост только что отправлен»
+MAIL-35 one connection to Telegram per account at a time; the interface does not wait for a post: the account shows its last known state, the chat list answers «Telegram занят отправкой поста, попробуйте чуть позже»
+MAIL-36 a bot message of MAIL-1 or MAIL-24 that did not get through is sent again every 10 minutes for a day; one that may have arrived is not repeated; a long list is split into messages of up to 4096 characters
+MAIL-37 a damaged session file counts as a session that ended (MAIL-1): login and logout from the command line still work
 
 ## How it works
 
@@ -61,10 +69,17 @@ MAIL-29 the server stops while a post goes out → after the start the send is l
   counts from the end of that post, however long the upload took. A FloodWait
   ≤ 60 s moves the run time of its row.
 - `attempted_at` is written before the post: a pending row that has it was
-  cut off (MAIL-29). A retry after a FloodWait posts only what did not go
+  cut off (MAIL-29). `is_uncertain` marks a failed row whose post may be out;
+  a 5xx answer of Telegram and any refusal after a dropped connection count
+  as unknown too, since the client repeats a request by itself. A retry after a FloodWait posts only what did not go
   out: in «Текст и файлы отдельно» the text is not repeated.
 - The files of a post are uploaded before its first message, so a failed
   upload leaves no text without files.
+- The ids of a post are stored with the Telegram user who made it
+  (`last_message_by`) right after each message: another user has other
+  messages, even private ones, under the same ids. A row from before the
+  column gets its user when Telegram is asked next; a login under another or
+  no username drops the ids instead.
 - The state of the Telegram account (`telegram_accounts`) is in the database,
   the session only in `telegram/<user id>.session` of the data folder. Every
   request opens the session anew, so a login from the command line counts at
@@ -82,5 +97,10 @@ MAIL-29 the server stops while a post goes out → after the start the send is l
   `decisions.md`.
 - 2026-12-23 a cut-off send is failed, not repeated: a double post in a public
   channel is worse than a missed one (MAIL-29).
+- 2026-12-23 a slot next to «Отправить сейчас» is skipped (the owner's choice):
+  two posts in a row in one chat look like spam (MAIL-34).
+- 2026-12-23 two connections at once with one session may make Telegram end it
+  (`AUTH_KEY_DUPLICATED`), hence MAIL-35. The command line is not part of that
+  queue: it is another process.
 - 2026-12-23 no lasting connection to Telegram: requests are rare, and two
   processes (server, command line) share the session file.
