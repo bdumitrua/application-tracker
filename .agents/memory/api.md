@@ -8,9 +8,9 @@ from another origin, 429 for the sign-in limit. Messages in Russian.
 
 Auth (`features/auth.md`): an httpOnly SameSite=Lax session cookie. No CSRF
 token: a write whose `Origin` (or `Sec-Fetch-Site`) is another site gets 403.
-Every route except `POST /login` needs a session; every record is the
-signed-in account's, ids of other accounts are 404 in the URL and 422 in a
-payload.
+Every route except `POST /login` and `GET /health` (204, for the container's
+health check) needs a session; every record is the signed-in account's, ids of
+other accounts are 404 in the URL and 422 in a payload; a reorder skips them.
 Dates `YYYY-MM-DD`, timestamps ISO 8601. Ids are integers.
 
 ## Enums
@@ -29,7 +29,7 @@ Dates `YYYY-MM-DD`, timestamps ISO 8601. Ids are integers.
   linkedin, phone, other.
 - `RecurrenceFrequency`: daily, weekly, monthly. `RecurrenceEnd`: never,
   until, count.
-- `CommentOwner` (morph map keys): application, company.
+- `CommentOwner`: application, company.
 
 ## Field values
 
@@ -144,7 +144,7 @@ value; `usage_count` counts applications whose value is or contains the option.
 | DELETE | /actions/{id} | | 204, hard delete; the series ends |
 | PATCH | /actions/{id}/progress | `{progress}` | `{data: {action: Action, next: Action \| null}}` |
 | POST | /actions/{id}/files | multipart `file` (any type, ≤ 20 MB; ≤ 5 per action) | 201 `{data: ActionFile}` |
-| GET | /action-files/{id} | `download=1` optional | the file under its original name; inline when `InlineFile` allows, else attachment |
+| GET | /action-files/{id} | `download=1` optional | the file under its original name; inline when it cannot run a script (RES-6), else attachment |
 | DELETE | /action-files/{id} | — | 204 |
 | GET | /settings | | `Settings` |
 | PUT | /settings | Settings without `telegram_configured`, every key optional; `telegram_chat_id` null or empty clears it | `Settings` |

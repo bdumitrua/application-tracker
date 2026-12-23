@@ -29,10 +29,10 @@ RES-7 a file is at most 20 MB → «Файл больше 20 МБ.»
   stay as orphans (accepted: single user).
 - The history's text diff is computed in the browser (LCS over lines, 2
   lines of context), so `GET resumes/{id}/versions` returns full texts.
-- `application_resume.resume_version_id` (restrict): a new pick binds the
+- `application_resumes.resume_version_id` (restrict): a new pick binds the
   current version, a kept pick keeps its version, an archived resume cannot
   be picked anew (422 «Резюме в архиве») but stays where it is.
-- Delete only when `application_resume` has no row (soft-deleted
+- Delete only when `application_resumes` has no row (soft-deleted
   applications count): `can_delete` in the dictionary; otherwise 422.
 
 ## Why

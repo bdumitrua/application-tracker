@@ -56,8 +56,8 @@ tar -czf "tracker-$(date +%F).tar.gz" data tracker.env
 docker compose start
 ```
 
-To restore, unpack the archive over an install that is stopped. The archive holds Telegram sessions and tokens: keep it
-as carefully as a password.
+To restore, stop the tracker, move its `data` folder away, unpack the archive in the folder and start it again. The
+archive holds Telegram sessions and tokens: keep it as carefully as a password.
 
 ## Commands
 
@@ -111,6 +111,7 @@ ExecStart=/usr/local/bin/tracker serve
 Environment=TRACKER_DATA=/var/lib/tracker
 Environment=TRACKER_PUBLIC_URL=http://127.0.0.1:8080
 DynamicUser=yes
+User=tracker
 StateDirectory=tracker
 StateDirectoryMode=0700
 Restart=on-failure
@@ -118,3 +119,13 @@ Restart=on-failure
 [Install]
 WantedBy=multi-user.target
 ```
+
+The service runs as a user of its own, and the files in its data folder must belong to that user, so commands run the
+same way:
+
+```sh
+sudo systemd-run --pty --wait --collect -p DynamicUser=yes -p User=tracker -p StateDirectory=tracker \
+  /usr/local/bin/tracker user create you@example.com --data /var/lib/tracker
+```
+
+Behind your own proxy, name it in `TRACKER_TRUSTED_PROXIES` and set `TRACKER_PUBLIC_URL` to the address in the browser.

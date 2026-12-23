@@ -258,12 +258,16 @@ choose_dir() {
     done
 }
 
-# check_other_install stops a new install while the containers of another one exist: both would share the Compose
-# project, and starting this one would replace them.
+# check_other_install stops the script while the containers of an install in another folder exist: both would share the
+# Compose project, and starting this one would replace them.
 check_other_install() {
     other=$(docker ps -a --filter "label=com.docker.compose.project=$project" \
         --format '{{.Label "com.docker.compose.project.working_dir"}}') || fail 'Не удалось получить список контейнеров.'
-    other=$(printf '%s\n' "$other" | head -n 1)
+    here=$dir
+    if [ -d "$dir" ]; then
+        here=$(cd "$dir" && pwd -P)
+    fi
+    other=$(printf '%s\n' "$other" | awk -v dir="$dir" -v here="$here" '$0 != "" && $0 != dir && $0 != here { print; exit }')
     if [ -n "$other" ]; then
         fail "Трекер уже установлен на этой машине: $other. Чтобы обновить его, запустите установщик снова и укажите эту папку. Чтобы убрать его контейнеры: docker compose -p $project down"
     fi
@@ -500,9 +504,27 @@ cd "$(dirname "$0")" && exec docker compose exec tracker /tracker "$@"
 EOF
 }
 
-# write_files writes compose.yaml last: a directory without it is not taken for an install on the next run.
+# own gives a path to the user who runs the tracker, when this script runs as root for them.
+own() {
+    if [ "$(id -u)" -eq 0 ] && [ "$uid" -ne 65532 ]; then
+        chown "$uid:$gid" "$1"
+    fi
+}
+
+# make_dir creates a folder with its missing parents, all owned by the user who runs the tracker.
+make_dir() {
+    [ ! -d "$1" ] || return 0
+    make_dir "$(dirname "$1")"
+    mkdir "$1"
+    own "$1"
+}
+
+# write_files writes compose.yaml last: a directory without it is not taken for an install on the next run. The folder
+# was empty or missing before, so after a failure everything in it is from here and goes away.
 write_files() {
-    mkdir -p "$dir/data"
+    make_dir "$dir"
+    unfinished=$dir
+    mkdir "$dir/data"
     chmod 700 "$dir/data"
     (umask 077 && write_settings >"$dir/tracker.env")
     write_command >"$dir/tracker"
@@ -520,12 +542,22 @@ write_files() {
         fi
     fi
     mv "$dir/compose.yaml.tmp" "$dir/compose.yaml"
+    unfinished=
+}
+
+clean_up() {
+    rm -rf -- "$tmp"
+    if [ -n "$unfinished" ]; then
+        for name in data tracker.env tracker Caddyfile compose.yaml.tmp; do
+            rm -rf -- "${unfinished:?}/$name"
+        done
+    fi
 }
 
 # read_install takes the address, the mode and the image of an installed tracker from its compose.yaml.
 read_install() {
     url=$(sed -n 's/^ *TRACKER_PUBLIC_URL: //p' "$dir/compose.yaml")
-    installed=$(sed -n 's/^    image: //p' "$dir/compose.yaml" | head -n 1)
+    installed=$(sed -n '/^  tracker:/,/^    image: /s/^    image: //p' "$dir/compose.yaml")
     mode=private bind=''
     if grep -q '^  caddy:' "$dir/compose.yaml"; then
         mode=domain
@@ -535,8 +567,10 @@ read_install() {
 
 # switch_image puts the new image into compose.yaml and keeps everything else there, the owner's changes included.
 switch_image() {
-    awk -v image="$image" '!done && /^    image: / { print "    image: " image; done = 1; next } { print }' \
-        "$dir/compose.yaml" >"$tmp/compose.yaml"
+    awk -v image="$image" '
+        /^  [^ ]/ { service = $1 }
+        service == "tracker:" && /^    image: / { print "    image: " image; next }
+        { print }' "$dir/compose.yaml" >"$tmp/compose.yaml"
     cat "$tmp/compose.yaml" >"$dir/compose.yaml"
 }
 
@@ -616,7 +650,6 @@ finish() {
 }
 
 install_new() {
-    check_other_install
     choose_mode
     if [ "$mode" = domain ]; then
         bind=
@@ -681,7 +714,8 @@ upgrade() {
 main() {
     setup_colors
     tmp=$(mktemp -d)
-    trap 'rm -rf -- "$tmp"' EXIT
+    unfinished=
+    trap clean_up EXIT
     heading 'Установка трекера откликов'
     unset COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES COMPOSE_PATH_SEPARATOR
     # The answers come only from descriptor 3: no command the script runs can read them.
@@ -690,6 +724,7 @@ main() {
     check_machine
     say 'Enter принимает значение в [скобках].'
     choose_dir
+    check_other_install
     if [ "$existing" -eq 1 ]; then
         upgrade
     else

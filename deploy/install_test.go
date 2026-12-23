@@ -2,6 +2,7 @@
 package deploy_test
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -387,4 +388,49 @@ func TestINST_3_KeepsAFolderWithOtherFiles(t *testing.T) {
 	if got := m.file("compose.yaml"); got != "services: {}\n" {
 		t.Errorf("someone else's compose.yaml was changed: %q", got)
 	}
+}
+
+func TestINST_2_AnUpgradeKeepsTheOwnersServices(t *testing.T) {
+	m := newMachine(t)
+	m.install()
+	changed := strings.Replace(m.file("compose.yaml"), "services:\n", "services:\n  backup:\n    image: example.com/backup:3\n", 1)
+	if err := os.WriteFile(filepath.Join(m.dir(), "compose.yaml"), []byte(changed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.set("other-install", m.dir()+"\n")
+	m.version = "1.1.0"
+	if out, ok := m.run("", ""); !ok {
+		t.Fatal(out)
+	}
+	contains(t, m.file("compose.yaml"), "    image: example.com/backup:3\n", "    image: ghcr.io/bdumitrua/application-tracker-go:1.1.0\n")
+
+	m.set("other-install", "/srv/tracker\n")
+	out, ok := m.run("", "")
+	if ok {
+		t.Fatal("the containers of another install are replaced")
+	}
+	contains(t, out, "уже установлен на этой машине: /srv/tracker.")
+}
+
+func TestINST_3_AFailedWriteIsCleanedUp(t *testing.T) {
+	m := newMachine(t)
+	mv := filepath.Join(m.bin, "mv")
+	original, err := os.Readlink(mv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replace := func(link string) {
+		if err := errors.Join(os.Remove(mv), os.Symlink(link, mv)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	replace("/bin/false")
+	if out, ok := m.run("", "2", "1", "", "you@example.com", ""); ok {
+		t.Fatalf("the script succeeds:\n%s", out)
+	}
+	if left, err := os.ReadDir(m.dir()); err != nil || len(left) != 0 {
+		t.Fatalf("left behind: %v, %v", left, err)
+	}
+	replace(original)
+	m.install()
 }
