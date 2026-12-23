@@ -4,7 +4,6 @@ package app
 import (
 	"context"
 	"crypto/rand"
-	"database/sql"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -23,6 +22,7 @@ import (
 	"github.com/bdumitrua/application-tracker-go/internal/application"
 	"github.com/bdumitrua/application-tracker-go/internal/comment"
 	"github.com/bdumitrua/application-tracker-go/internal/company"
+	"github.com/bdumitrua/application-tracker-go/internal/db"
 	"github.com/bdumitrua/application-tracker-go/internal/dictionary"
 	"github.com/bdumitrua/application-tracker-go/internal/files"
 	"github.com/bdumitrua/application-tracker-go/internal/httpx"
@@ -69,7 +69,7 @@ type App struct {
 	Mailings *mailing.Service
 
 	config  Config
-	conn    *sql.DB
+	conn    *db.DB
 	files   *files.Store
 	actions *action.Service
 	auth    *account.HTTP
@@ -82,7 +82,7 @@ type App struct {
 }
 
 // New builds an instance over an open database.
-func New(config Config, conn *sql.DB) (*App, error) {
+func New(config Config, conn *db.DB) (*App, error) {
 	if config.Now == nil {
 		config.Now = time.Now
 	}

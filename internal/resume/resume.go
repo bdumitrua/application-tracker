@@ -50,13 +50,13 @@ type Version struct {
 
 // Service keeps the resumes.
 type Service struct {
-	conn  *sql.DB
+	conn  *db.DB
 	now   func() time.Time
 	store *files.Store
 }
 
 // New returns the service.
-func New(conn *sql.DB, now func() time.Time, store *files.Store) *Service {
+func New(conn *db.DB, now func() time.Time, store *files.Store) *Service {
 	return &Service{conn: conn, now: now, store: store}
 }
 

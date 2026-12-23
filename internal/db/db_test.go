@@ -4,16 +4,19 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/bdumitrua/application-tracker-go/internal/db"
 )
 
-func open(t *testing.T, dir string) *sql.DB {
+func open(t *testing.T, dir string) *db.DB {
 	t.Helper()
 	conn, err := db.Open(context.Background(), dir)
 	if err != nil {
@@ -67,6 +70,47 @@ func TestOpenEnforcesForeignKeys(t *testing.T) {
 		`INSERT INTO sources (user_id, name, name_key) VALUES (99, 'hh.ru', 'hh.ru')`)
 	if err == nil {
 		t.Fatal("a source of a missing account was saved")
+	}
+}
+
+func TestAUTH_20_WritesTakeTurns(t *testing.T) {
+	conn := open(t, t.TempDir())
+	const busy = 8
+	var written atomic.Int64
+	var others sync.WaitGroup
+	stop := make(chan struct{})
+	for range busy {
+		others.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				if err := db.InTx(context.Background(), conn, func(tx *sql.Tx) error {
+					written.Add(1)
+					time.Sleep(5 * time.Millisecond)
+					_, err := tx.ExecContext(context.Background(), `DELETE FROM sessions`)
+					return err
+				}); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+	}
+	defer func() {
+		close(stop)
+		others.Wait()
+	}()
+	most := int64(0)
+	for i := range 10 {
+		before := written.Load()
+		addUser(t, conn, fmt.Sprintf("%d@example.com", i))
+		most = max(most, written.Load()-before)
+	}
+	// Each of the others may write once before, and a few more while this one asks for its turn
+	if most > busy+4 {
+		t.Fatalf("%d other writes went before one, want at most %d", most, busy+4)
 	}
 }
 

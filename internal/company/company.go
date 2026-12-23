@@ -74,12 +74,12 @@ type Data struct {
 
 // Service keeps the companies.
 type Service struct {
-	conn *sql.DB
+	conn *db.DB
 	now  func() time.Time
 }
 
 // New returns the service.
-func New(conn *sql.DB, now func() time.Time) *Service { return &Service{conn: conn, now: now} }
+func New(conn *db.DB, now func() time.Time) *Service { return &Service{conn: conn, now: now} }
 
 const summaryColumns = `companies.id, companies.name, website, country, city,
 	(SELECT count(*) FROM applications WHERE company_id = companies.id AND deleted_at IS NULL) AS applications_count,

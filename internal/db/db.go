@@ -30,8 +30,8 @@ const timeLayout = "2006-01-02T15:04:05Z"
 // errNewer keeps an older program from the tables it does not know.
 var errNewer = errors.New("данные созданы более новой версией трекера: обновите программу или восстановите копию этой версии")
 
-// lockWait is how long a write waits for another one. The longest are a rebuild of the search index and a rename that
-// updates thousands of records.
+// lockWait is how long a write waits for one of another process, a command. The longest are a rebuild of the search index
+// and a rename that updates thousands of records.
 const lockWait = 30 * time.Second
 
 //go:embed migrations/*.sql
@@ -55,8 +55,36 @@ type Querier interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
+// DB is the database with a queue for its writes. SQLite leaves it to chance which of the waiting writes is next, so an
+// account that writes without a pause could keep the others waiting until they give up.
+type DB struct {
+	*sql.DB
+
+	writing chan struct{}
+}
+
+// queue waits for the turn to write; the turns come in the order they were asked for.
+func (d *DB) queue(ctx context.Context) (done func(), err error) {
+	select {
+	case d.writing <- struct{}{}:
+		return func() { <-d.writing }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// ExecContext runs a statement that writes.
+func (d *DB) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	done, err := d.queue(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	return d.DB.ExecContext(ctx, query, args...)
+}
+
 // Open opens the database in dir, creating it when it is missing, and applies the migrations it lacks.
-func Open(ctx context.Context, dir string) (*sql.DB, error) {
+func Open(ctx context.Context, dir string) (*DB, error) {
 	path, err := filepath.Abs(filepath.Join(dir, FileName))
 	if err != nil {
 		return nil, fmt.Errorf("resolve the database path: %w", err)
@@ -83,7 +111,7 @@ func Open(ctx context.Context, dir string) (*sql.DB, error) {
 	if err := migrate(ctx, conn, filepath.Dir(path)); err != nil {
 		return nil, errors.Join(err, conn.Close())
 	}
-	return conn, nil
+	return &DB{DB: conn, writing: make(chan struct{}, 1)}, nil
 }
 
 // migrate applies the missing migrations. A command may start while the server does, so one process waits for the other.
@@ -147,8 +175,14 @@ func lock(ctx context.Context, dir string) (unlock func(), err error) {
 	}
 }
 
-// InTx runs work in one transaction: everything it wrote is kept, or nothing when it fails.
-func InTx(ctx context.Context, conn *sql.DB, work func(tx *sql.Tx) error) error {
+// InTx runs work in one transaction: everything it wrote is kept, or nothing when it fails. The work writes only through
+// tx: any other write would wait for this one to end.
+func InTx(ctx context.Context, conn *DB, work func(tx *sql.Tx) error) error {
+	done, err := conn.queue(ctx)
+	if err != nil {
+		return fmt.Errorf("begin a transaction: %w", err)
+	}
+	defer done()
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin a transaction: %w", err)

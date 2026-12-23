@@ -46,7 +46,7 @@ type User struct {
 
 // Service keeps accounts and their sessions.
 type Service struct {
-	conn *sql.DB
+	conn *db.DB
 	now  func() time.Time
 	cost int
 	// failures counts the failed sign-ins of an email and a client, signIns every one of a client.
@@ -58,7 +58,7 @@ type Service struct {
 }
 
 // New returns the service; cost is the bcrypt cost of new passwords.
-func New(conn *sql.DB, now func() time.Time, cost int) (*Service, error) {
+func New(conn *db.DB, now func() time.Time, cost int) (*Service, error) {
 	decoy, err := bcrypt.GenerateFromPassword([]byte("no such account"), cost)
 	if err != nil {
 		return nil, fmt.Errorf("prepare the password check: %w", err)

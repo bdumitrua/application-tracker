@@ -15,13 +15,13 @@ import (
 
 // Service keeps the dictionaries.
 type Service struct {
-	conn *sql.DB
+	conn *db.DB
 	// resumes lists the resumes of the signed-in account, which the interface gets with the dictionaries.
 	resumes func(ctx context.Context) (any, error)
 }
 
 // New returns the service.
-func New(conn *sql.DB, resumes func(ctx context.Context) (any, error)) *Service {
+func New(conn *db.DB, resumes func(ctx context.Context) (any, error)) *Service {
 	return &Service{conn: conn, resumes: resumes}
 }
 

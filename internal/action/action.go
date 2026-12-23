@@ -67,7 +67,7 @@ type Projected struct {
 
 // Service keeps the actions.
 type Service struct {
-	conn      *sql.DB
+	conn      *db.DB
 	now       func() time.Time
 	store     *files.Store
 	notifier  settings.Notifier
@@ -75,7 +75,7 @@ type Service struct {
 }
 
 // New returns the service; notifier is nil without a bot, publicURL is what reminders link to.
-func New(conn *sql.DB, now func() time.Time, store *files.Store, notifier settings.Notifier, publicURL string) *Service {
+func New(conn *db.DB, now func() time.Time, store *files.Store, notifier settings.Notifier, publicURL string) *Service {
 	return &Service{conn: conn, now: now, store: store, notifier: notifier, publicURL: publicURL}
 }
 

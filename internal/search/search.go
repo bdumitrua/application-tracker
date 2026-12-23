@@ -216,7 +216,7 @@ func (k *Kind) Find(ctx context.Context, conn db.Querier, userID int64, text str
 }
 
 // Rebuild writes the index of every record anew and returns how many records each kind has.
-func Rebuild(ctx context.Context, conn *sql.DB) (applications, companies int, err error) {
+func Rebuild(ctx context.Context, conn *db.DB) (applications, companies int, err error) {
 	err = db.InTx(ctx, conn, func(tx *sql.Tx) error {
 		for kind, count := range map[*Kind]*int{Applications: &applications, Companies: &companies} {
 			drop := `DELETE FROM ` + kind.index

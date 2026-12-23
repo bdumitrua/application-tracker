@@ -83,13 +83,13 @@ type Application struct {
 
 // Service keeps the applications.
 type Service struct {
-	conn      *sql.DB
+	conn      *db.DB
 	now       func() time.Time
 	companies *company.Service
 }
 
 // New returns the service.
-func New(conn *sql.DB, now func() time.Time, companies *company.Service) *Service {
+func New(conn *db.DB, now func() time.Time, companies *company.Service) *Service {
 	return &Service{conn: conn, now: now, companies: companies}
 }
 

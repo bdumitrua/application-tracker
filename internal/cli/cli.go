@@ -4,7 +4,6 @@ package cli
 import (
 	"bufio"
 	"context"
-	"database/sql"
 	"errors"
 	"flag"
 	"fmt"
@@ -130,7 +129,7 @@ func (c *command) run(ctx context.Context) error {
 }
 
 // open opens the instance in the data folder, creating the folder readable only by this user.
-func (c *command) open(ctx context.Context) (*app.App, *sql.DB, error) {
+func (c *command) open(ctx context.Context) (*app.App, *db.DB, error) {
 	if err := os.MkdirAll(c.data, 0o700); err != nil {
 		return nil, nil, fmt.Errorf("не удалось создать папку с данными: %w", err)
 	}

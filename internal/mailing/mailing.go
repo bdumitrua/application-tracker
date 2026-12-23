@@ -113,7 +113,7 @@ type Random func(limit int64) int64
 
 // Service keeps the mailings and sends them.
 type Service struct {
-	conn  *sql.DB
+	conn  *db.DB
 	now   func() time.Time
 	store *files.Store
 	// telegram is nil in an instance without the keys of the Telegram API.
@@ -130,7 +130,7 @@ type Service struct {
 }
 
 // New returns the service; telegram and notifier may be nil.
-func New(conn *sql.DB, now func() time.Time, store *files.Store, telegram Telegram, notifier settings.Notifier, random Random) *Service {
+func New(conn *db.DB, now func() time.Time, store *files.Store, telegram Telegram, notifier settings.Notifier, random Random) *Service {
 	return &Service{conn: conn, now: now, store: store, telegram: telegram, notifier: notifier, random: random}
 }
 

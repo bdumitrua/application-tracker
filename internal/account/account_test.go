@@ -2,7 +2,6 @@ package account_test
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"slices"
 	"strings"
@@ -15,7 +14,7 @@ import (
 	"github.com/bdumitrua/application-tracker-go/internal/db"
 )
 
-func open(t *testing.T) (*account.Service, *sql.DB) {
+func open(t *testing.T) (*account.Service, *db.DB) {
 	t.Helper()
 	conn, err := db.Open(context.Background(), t.TempDir())
 	if err != nil {
@@ -29,7 +28,7 @@ func open(t *testing.T) (*account.Service, *sql.DB) {
 	return accounts, conn
 }
 
-func names(t *testing.T, conn *sql.DB, query string, args ...any) []string {
+func names(t *testing.T, conn *db.DB, query string, args ...any) []string {
 	t.Helper()
 	rows, err := conn.QueryContext(context.Background(), query, args...)
 	if err != nil {

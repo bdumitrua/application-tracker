@@ -4,7 +4,6 @@ package apptest
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -56,7 +55,7 @@ func (c *Clock) Add(step time.Duration) { c.Set(c.Now().Add(step)) }
 // Env is an instance under test.
 type Env struct {
 	App   *app.App
-	DB    *sql.DB
+	DB    *db.DB
 	Clock *Clock
 	// Dir is the data folder.
 	Dir string
@@ -134,6 +133,9 @@ type Client struct {
 	env    *Env
 	cookie *http.Cookie
 }
+
+// Cookie is the header with the session, for a request the test writes itself.
+func (c *Client) Cookie() string { return c.cookie.Name + "=" + c.cookie.Value }
 
 // Response is an answer of the instance.
 type Response struct {

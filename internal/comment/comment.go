@@ -40,12 +40,12 @@ var (
 
 // Service keeps the comments.
 type Service struct {
-	conn *sql.DB
+	conn *db.DB
 	now  func() time.Time
 }
 
 // New returns the service.
-func New(conn *sql.DB, now func() time.Time) *Service { return &Service{conn: conn, now: now} }
+func New(conn *db.DB, now func() time.Time) *Service { return &Service{conn: conn, now: now} }
 
 // Routes mounts the API of comments.
 func (s *Service) Routes(handle func(pattern string, handler httpx.Handler)) {

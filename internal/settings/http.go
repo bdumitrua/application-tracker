@@ -3,6 +3,7 @@ package settings
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -28,6 +29,10 @@ const testMessage = "Тестовое сообщение: уведомления
 
 var chatID = regexp.MustCompile(`^-?\d{1,20}$`)
 
+// ErrUnanswered is in the error of a notifier when the whole message went out and only the answer is missing: sent again,
+// it would most likely come twice. With any other error the message did not arrive.
+var ErrUnanswered = errors.New("no answer")
+
 // Notifier sends a text to a chat of Telegram.
 type Notifier interface {
 	Send(ctx context.Context, chatID, text string) error
@@ -38,7 +43,7 @@ type Change func(ctx context.Context, tx *sql.Tx, userID int64, before, after *S
 
 // Service serves the settings.
 type Service struct {
-	conn *sql.DB
+	conn *db.DB
 	// notifier is nil in an instance without a bot.
 	notifier Notifier
 	changes  []Change
@@ -46,7 +51,7 @@ type Service struct {
 }
 
 // New returns the service; notifier is nil without a bot.
-func New(conn *sql.DB, now func() time.Time, notifier Notifier, changes ...Change) *Service {
+func New(conn *db.DB, now func() time.Time, notifier Notifier, changes ...Change) *Service {
 	return &Service{
 		conn: conn, notifier: notifier, changes: changes,
 		tests: limit.NewCounter(now, limit.TestMessagesPerMinute, time.Minute),

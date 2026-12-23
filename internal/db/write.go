@@ -15,12 +15,12 @@ func Insert(ctx context.Context, conn Querier, table string, values map[string]a
 	for i, column := range columns {
 		args[i] = values[column]
 	}
-	query := `INSERT INTO ` + table + ` (` + strings.Join(columns, ", ") + `) VALUES (` + Placeholders(len(columns)) + `) RETURNING id`
-	var id int64
-	if err := conn.QueryRowContext(ctx, query, args...).Scan(&id); err != nil {
+	query := `INSERT INTO ` + table + ` (` + strings.Join(columns, ", ") + `) VALUES (` + Placeholders(len(columns)) + `)`
+	added, err := conn.ExecContext(ctx, query, args...)
+	if err != nil {
 		return 0, fmt.Errorf("add to %s: %w", table, err)
 	}
-	return id, nil
+	return added.LastInsertId()
 }
 
 // Update changes the given columns of a row. The caller has checked whose row it is.
