@@ -1,6 +1,7 @@
 import { Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
+import { followUrl, openSearchBox, sendText, typeText } from "@/lib/searchBox";
 import { fieldClass } from "../ui/Input";
 
 type Props = {
@@ -17,15 +18,11 @@ export function SearchInput({
   onChange,
   placeholder = "Поиск по всему: компания, заметки, комментарии…",
 }: Props) {
-  const [text, setText] = useState(value);
-  const [lastValue, setLastValue] = useState(value);
+  const [box, setBox] = useState(() => openSearchBox(value));
+  const { text } = box;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // The URL changed from outside (reset, back button): show its value
-  if (value !== lastValue) {
-    setLastValue(value);
-    setText(value);
-  }
+  if (value !== box.url) setBox(followUrl(box, value));
 
   // the page may be left within the pause: its address must not come back
   useEffect(
@@ -36,11 +33,10 @@ export function SearchInput({
   );
 
   const handleChange = (next: string) => {
-    setText(next);
+    setBox((current) => typeText(current, next));
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
-      // the URL keeps no spaces around the text: a space before the next word is not a change from outside
-      setLastValue(next.trim());
+      setBox((current) => sendText(current, next));
       onChange(next);
     }, DEBOUNCE_MS);
   };

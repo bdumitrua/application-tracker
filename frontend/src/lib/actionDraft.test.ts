@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   autoTitle,
+  changeFieldsType,
   remindersForType,
   toActionInput,
   withDefaultFields,
@@ -10,6 +11,7 @@ import type {
   ActionType,
   CustomField,
   Dictionaries,
+  FieldValues,
   Settings,
 } from "./types";
 
@@ -144,6 +146,43 @@ describe("withDefaultFields", () => {
       1: null,
       4: null,
     });
+  });
+
+  it("ACT-15 a type changed and changed back leaves no empty fields of the other one", () => {
+    const opened = { 1: null, 4: null };
+    const other = changeFieldsType(opened, dictionaries, {
+      from: "interview",
+      to: "test_task",
+      kept: Object.keys(opened),
+    });
+    expect(other).toEqual({ 1: null, 2: null, 3: false, 4: null });
+    expect(
+      changeFieldsType(other, dictionaries, {
+        from: "test_task",
+        to: "interview",
+        kept: Object.keys(opened),
+      }),
+    ).toEqual(opened);
+  });
+
+  it.each<[string, FieldValues, string[], FieldValues]>([
+    ["a filled one stays", { 2: "b", 3: true }, [], { 2: "b", 3: true }],
+    ["a blank one goes", { 2: "  ", 3: false }, [], {}],
+    [
+      "one of the record or attached by hand stays",
+      { 2: null },
+      ["2"],
+      { 2: null },
+    ],
+    ["one that is no default stays", { 5: null }, [], { 5: null }],
+  ])("ACT-15 a field of the old type: %s", (_, values, kept, left) => {
+    expect(
+      changeFieldsType(values, dictionaries, {
+        from: "test_task",
+        to: "interview",
+        kept,
+      }),
+    ).toEqual({ ...left, 1: null, 4: null });
   });
 });
 

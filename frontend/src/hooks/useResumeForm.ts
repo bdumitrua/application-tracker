@@ -42,7 +42,7 @@ export function useResumeForm(resumeId: number, current: ResumeVersion) {
     setDraft((previous) => ({ ...previous, [key]: value }));
 
   const uploadBatch = async (files: File[]) => {
-    // the mutation's own isPending follows only the last of parallel calls
+    // the mutation's own isPending says nothing about files that wait for their turn
     setUploadingBatches((count) => count + 1);
     const { uploaded, failed } = await uploadAll(files, (file) =>
       upload.mutateAsync({ resumeId, file }),

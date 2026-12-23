@@ -1,24 +1,40 @@
 import { expect, it } from "vitest";
-import { uploadAll } from "./uploads";
+import { inTurn, uploadAll } from "./uploads";
 
 const file = (name: string) => new File(["x"], name);
+const settle = () => new Promise((resolve) => setTimeout(resolve));
 
-it("returns the uploaded files in the picked order, whatever finished first", async () => {
+/** An upload that ends when the test says so */
+function manualUpload() {
+  const started: string[] = [];
   const finish: Record<string, () => void> = {};
-  const result = uploadAll(
-    [file("a"), file("b"), file("c")],
-    ({ name }) =>
-      new Promise<string>((resolve) => {
-        finish[name] = () => resolve(`saved ${name}`);
-      }),
-  );
-  finish.c?.();
+  const upload = ({ name }: File) => {
+    started.push(name);
+    return new Promise<string>((resolve) => {
+      finish[name] = () => resolve(`saved ${name}`);
+    });
+  };
+  return { started, finish, upload };
+}
+
+it("sends the files one after another, a second batch after the first", async () => {
+  const { started, finish, upload } = manualUpload();
+  const first = uploadAll([file("a"), file("b")], upload);
+  const second = uploadAll([file("c")], upload);
+  await settle();
+  expect(started).toEqual(["a"]);
   finish.a?.();
+  await settle();
+  expect(started).toEqual(["a", "b"]);
   finish.b?.();
-  expect(await result).toEqual({
-    uploaded: ["saved a", "saved b", "saved c"],
+  await settle();
+  expect(started).toEqual(["a", "b", "c"]);
+  finish.c?.();
+  expect(await first).toEqual({
+    uploaded: ["saved a", "saved b"],
     failed: [],
   });
+  expect(await second).toEqual({ uploaded: ["saved c"], failed: [] });
 });
 
 it("reports a failed file and keeps the rest", async () => {
@@ -31,4 +47,11 @@ it("reports a failed file and keeps the rest", async () => {
     uploaded: ["a", "c"],
     failed: [{ file: broken, error }],
   });
+});
+
+it("a failure reaches its own caller only", async () => {
+  const failing = inTurn(() => Promise.reject(new Error("cut off")));
+  const next = inTurn(() => Promise.resolve("saved"));
+  await expect(failing).rejects.toThrow("cut off");
+  await expect(next).resolves.toBe("saved");
 });

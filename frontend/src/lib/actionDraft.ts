@@ -61,16 +61,47 @@ export function actionFields(
   );
 }
 
+function emptyDefaultFields(
+  dictionaries: Dictionaries,
+  type: ActionType,
+): FieldValues {
+  return Object.fromEntries(
+    actionFields(dictionaries, type)
+      .filter((field) => field.is_default)
+      .map((field) => [field.id, emptyValue(field.type)]),
+  );
+}
+
 /** The default fields of the type join the values a task already has */
 export function withDefaultFields(
   values: FieldValues,
   dictionaries: Dictionaries,
   type: ActionType,
 ): FieldValues {
-  const defaults = actionFields(dictionaries, type)
-    .filter((field) => field.is_default)
-    .map((field) => [field.id, emptyValue(field.type)] as const);
-  return { ...Object.fromEntries(defaults), ...values };
+  return { ...emptyDefaultFields(dictionaries, type), ...values };
+}
+
+/**
+ * ACT-15: the default fields of the new type join, the ones the old type
+ * brought leave while they are empty. `kept` are the ids that stay even then:
+ * the fields of the saved task and the ones the user attached.
+ */
+export function changeFieldsType(
+  values: FieldValues,
+  dictionaries: Dictionaries,
+  { from, to, kept }: { from: ActionType; to: ActionType; kept: string[] },
+): FieldValues {
+  const brought = emptyDefaultFields(dictionaries, from);
+  const left = Object.entries(normalizeFieldValues(values))
+    .filter(
+      ([id, value]) =>
+        id in brought &&
+        !kept.includes(id) &&
+        JSON.stringify(value) === JSON.stringify(brought[id]),
+    )
+    .map(([id]) => id);
+  const staying = Object.entries(values).filter(([id]) => !left.includes(id));
+  return withDefaultFields(Object.fromEntries(staying), dictionaries, to);
 }
 
 export function defaultReminders(

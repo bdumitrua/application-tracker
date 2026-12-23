@@ -4,6 +4,7 @@ import { errorMessage } from "@/lib/api";
 import { useDeleteActionFile, useUploadActionFile } from "@/lib/queries";
 import { toast } from "@/lib/toast";
 import type { ActionFile } from "@/lib/types";
+import { inTurn } from "@/lib/uploads";
 
 /** A row of the file list: saved files have a download link */
 export type TaskFileRow = {
@@ -56,10 +57,10 @@ export function useTaskFiles(actionId: number | null, saved: ActionFile[]) {
         setPending((list) => [...list, { key: `pending-${nextKey++}`, file }]);
         continue;
       }
-      // mutate() would report only the last of parallel calls
-      void upload
-        .mutateAsync({ actionId, file })
-        .catch((error: unknown) => toast.error(errorMessage(error)));
+      // mutate() would report only the last of several calls
+      void inTurn(() => upload.mutateAsync({ actionId, file })).catch(
+        (error: unknown) => toast.error(errorMessage(error)),
+      );
     }
   };
 

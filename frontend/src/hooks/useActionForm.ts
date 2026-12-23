@@ -1,14 +1,16 @@
+import { useState } from "react";
 import {
   autoTitle,
+  changeFieldsType,
   DEFAULT_INTERVIEW_MINUTES,
   remindersForType,
   toActionInput,
-  withDefaultFields,
 } from "@/lib/actionDraft";
 import type {
   ActionDetails,
   ActionInput,
   ActionType,
+  CustomField,
   Dictionaries,
   Settings,
 } from "@/lib/types";
@@ -35,6 +37,8 @@ export function useActionForm(
 ) {
   const form = useRecordForm(initial, toActionInput);
   const { draft, set } = form;
+  /** ids of the custom fields the user attached */
+  const [attached, setAttached] = useState<string[]>([]);
   /** the title follows the type and company until the user edits it */
   const isTitleAuto =
     draft.title.trim() ===
@@ -45,11 +49,22 @@ export function useActionForm(
     value: ActionDetails[K],
   ) => set("details", { ...draft.details, [key]: value });
 
+  const attachField = (field: CustomField) => {
+    setAttached((ids) => [...ids, String(field.id)]);
+    form.attachField(field);
+  };
+
   const changeType = (type: ActionType) => {
     set("type", type);
     set(
       "field_values",
-      withDefaultFields(draft.field_values, dictionaries, type),
+      changeFieldsType(draft.field_values, dictionaries, {
+        from: draft.type,
+        to: type,
+        kept: isNew
+          ? attached
+          : [...Object.keys(initial.field_values), ...attached],
+      }),
     );
     // they were about the fields of the old type
     form.clearErrors();
@@ -73,7 +88,7 @@ export function useActionForm(
     if (isTitleAuto) set("title", autoTitle(draft.type, binding.companyName));
   };
 
-  return { ...form, setDetail, changeType, changeBinding };
+  return { ...form, attachField, setDetail, changeType, changeBinding };
 }
 
 export type ActionForm = ReturnType<typeof useActionForm>;

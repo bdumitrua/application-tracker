@@ -15,10 +15,10 @@ ACT-6 the calendar (≤ 62 days) shows the later dates of open series as `projec
 ACT-7 a reminder fires in the user's timezone: whole days are calendar days, the rest real minutes, all-day actions count from the set time
 ACT-8 a due reminder is sent once; a save that does not change it keeps `sent_at`, a changed one waits again
 ACT-9 reminders over 10 minutes late, of closed or hidden actions, or without a bot or chat id are dropped
-ACT-10 a reminder that cannot be sent is tried 3 times, then marked failed and logged with its id; one whose message went out but whose answer from Telegram was lost counts as sent; a failure of one does not hold the others
+ACT-10 a reminder that cannot be sent is tried 3 times, then marked failed and logged with its id; one whose message went out but whose answer from Telegram was lost counts as sent (each goes over a new connection); a failure of one does not hold the others
 ACT-11 at most 5 files of at most 20 MB; they leave the disk with the file or the action
 ACT-12 dates of an action, of its series and of the calendar are from 1970 to 2200, else 422 «… должно быть датой с 1970 по 2200 год.»
-ACT-15 changing the type of a task attaches the default fields of the new type; values already filled in stay
+ACT-15 changing the type of a task attaches the default fields of the new type; values already filled in stay; empty default fields of the old type leave, except those of the saved task and those attached by hand
 
 ## How it works
 
