@@ -1,5 +1,5 @@
 import type { ActionForm } from "@/hooks/useActionForm";
-import { parseNumber } from "@/lib/applicationDraft";
+import { errorAt } from "@/lib/fieldErrors";
 import {
   defaultRecurrence,
   recurrenceSummary,
@@ -10,6 +10,7 @@ import { FormSection } from "../application/FormSection";
 import { Chip } from "../ui/Chip";
 import { Field } from "../ui/Field";
 import { Input } from "../ui/Input";
+import { NumberInput } from "../ui/NumberInput";
 
 type Props = { form: ActionForm };
 
@@ -31,9 +32,7 @@ export function RecurrenceSection({ form }: Props) {
   const rule = draft.recurrence;
   const update = (patch: Partial<Recurrence>) =>
     rule && set("recurrence", { ...rule, ...patch });
-  const errorOf = Object.entries(errors).find(([k]) =>
-    k.startsWith("recurrence"),
-  )?.[1];
+  const error = errorAt(errors, "recurrence");
 
   return (
     <FormSection
@@ -60,13 +59,14 @@ export function RecurrenceSection({ form }: Props) {
           <p className="text-sm text-fg-muted">{recurrenceSummary(rule)}</p>
           <div className="flex flex-wrap items-center gap-1.5 text-sm">
             <span className="text-fg-muted">Каждые</span>
-            <Input
-              type="number"
+            <NumberInput
               min={1}
               max={99}
+              step={1}
               value={rule.interval}
-              onChange={(e) =>
-                update({ interval: parseNumber(e.target.value) ?? 1 })
+              onChange={(value) =>
+                value !== null &&
+                update({ interval: Math.max(1, Math.floor(value)) })
               }
               className="h-8 w-16"
               aria-label="Интервал"
@@ -124,22 +124,18 @@ export function RecurrenceSection({ form }: Props) {
                 />
               ) : null}
               {rule.ends === "count" ? (
-                <Input
-                  type="number"
+                <NumberInput
                   min={1}
-                  value={rule.count ?? ""}
-                  onChange={(e) =>
-                    update({ count: parseNumber(e.target.value) })
-                  }
+                  step={1}
+                  value={rule.count}
+                  onChange={(count) => update({ count })}
                   className="h-8 w-20"
                   aria-label="Сколько раз"
                 />
               ) : null}
             </div>
           </Field>
-          {errorOf ? (
-            <span className="text-xs text-danger">{errorOf}</span>
-          ) : null}
+          {error ? <span className="text-xs text-danger">{error}</span> : null}
         </div>
       )}
     </FormSection>

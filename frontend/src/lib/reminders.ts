@@ -31,6 +31,40 @@ export function splitOffset(minutes: number): {
   return { amount: minutes, unit: "minutes" };
 }
 
+/** The unit the user picked lasts for the value it was picked with: 0 days stay days */
+export function offsetUnit(
+  picked: { minutes: number; unit: OffsetUnit },
+  minutes: number,
+): OffsetUnit {
+  return picked.minutes === minutes ? picked.unit : splitOffset(minutes).unit;
+}
+
+/** 2880 minutes in days → 2; at most two decimals */
+export function offsetAmount(minutes: number, unit: OffsetUnit): number {
+  return Math.round((minutes / UNIT_MINUTES[unit]) * 100) / 100;
+}
+
+/** 2 days → 2880; whole minutes, never negative */
+export function offsetMinutes(amount: number, unit: OffsetUnit): number {
+  return Math.max(0, Math.round(amount * UNIT_MINUTES[unit]));
+}
+
+/** The date and the time of an exact reminder; either is "" while it is cleared */
+export function splitMoment(at: string): { date: string; time: string } {
+  const [date = "", time = ""] = at.split(" ");
+  return { date, time: time.slice(0, 5) };
+}
+
+export function joinMoment({
+  date,
+  time,
+}: {
+  date: string;
+  time: string;
+}): string {
+  return `${date} ${time}`;
+}
+
 /** A form reminder and a saved one fire by the same rule */
 export function isSameReminder(
   row: ReminderInput,

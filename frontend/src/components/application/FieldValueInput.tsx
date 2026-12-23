@@ -1,9 +1,9 @@
 import { Checkbox } from "radix-ui";
 import { Check } from "lucide-react";
-import { parseNumber } from "@/lib/applicationDraft";
 import type { CustomField, FieldValue } from "@/lib/types";
 import { Chip } from "../ui/Chip";
 import { Input } from "../ui/Input";
+import { NumberInput } from "../ui/NumberInput";
 import { OptionPicker } from "../ui/OptionPicker";
 import { Textarea } from "../ui/Textarea";
 
@@ -31,10 +31,9 @@ export function FieldValueInput({ field, value, onChange, isInvalid }: Props) {
       );
     case "number":
       return (
-        <Input
-          type="number"
-          value={text}
-          onChange={(e) => onChange(parseNumber(e.target.value))}
+        <NumberInput
+          value={typeof value === "number" ? value : null}
+          onChange={onChange}
           aria-invalid={isInvalid}
         />
       );

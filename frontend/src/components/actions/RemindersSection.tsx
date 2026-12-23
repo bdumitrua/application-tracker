@@ -1,7 +1,8 @@
 import { Bell, CheckCheck, Plus, X } from "lucide-react";
 import type { ActionForm } from "@/hooks/useActionForm";
 import { todayIso } from "@/lib/format";
-import { MAX_REMINDERS } from "@/lib/reminders";
+import { errorAt } from "@/lib/fieldErrors";
+import { joinMoment, MAX_REMINDERS, splitMoment } from "@/lib/reminders";
 import type { ReminderInput } from "@/lib/types";
 import { FormSection } from "../application/FormSection";
 import { Button } from "../ui/Button";
@@ -35,10 +36,14 @@ export function RemindersSection({ form, sentIds, allDayTime }: Props) {
       "reminders",
       rows.filter((r) => keyOf(r) !== key),
     );
-  const errorOf = (index: number) =>
-    Object.entries(errors).find(([k]) =>
-      k.startsWith(`reminders.${index}`),
-    )?.[1];
+  const errorOf = (index: number) => errorAt(errors, `reminders.${index}`);
+  const moveMoment = (
+    reminder: ReminderInput,
+    part: { date?: string; time?: string },
+  ) =>
+    update(keyOf(reminder), {
+      at: joinMoment({ ...splitMoment(reminder.at ?? ""), ...part }),
+    });
 
   return (
     <FormSection title="Напоминания в Telegram">
@@ -58,21 +63,17 @@ export function RemindersSection({ form, sentIds, allDayTime }: Props) {
                 <div className="flex flex-wrap gap-1.5">
                   <Input
                     type="date"
-                    value={reminder.at.slice(0, 10)}
+                    value={splitMoment(reminder.at).date}
                     onChange={(e) =>
-                      update(keyOf(reminder), {
-                        at: `${e.target.value} ${reminder.at?.slice(11, 16) ?? allDayTime}`,
-                      })
+                      moveMoment(reminder, { date: e.target.value })
                     }
                     className="h-8 w-40"
                   />
                   <Input
                     type="time"
-                    value={reminder.at.slice(11, 16)}
+                    value={splitMoment(reminder.at).time}
                     onChange={(e) =>
-                      update(keyOf(reminder), {
-                        at: `${reminder.at?.slice(0, 10)} ${e.target.value}`,
-                      })
+                      moveMoment(reminder, { time: e.target.value })
                     }
                     className="h-8 w-28"
                   />
@@ -124,7 +125,10 @@ export function RemindersSection({ form, sentIds, allDayTime }: Props) {
               onClick={() =>
                 add({
                   offset_minutes: null,
-                  at: `${draft.date ?? todayIso()} ${draft.time ?? allDayTime}`,
+                  at: joinMoment({
+                    date: draft.date || todayIso(),
+                    time: draft.time || allDayTime,
+                  }),
                 })
               }
             >

@@ -98,8 +98,11 @@ export function MailingSettings({ settings }: Props) {
 
   const handleSave = () =>
     save.mutate(inputOf(draft), {
-      onSuccess: () => {
-        setSaved(draft);
+      onSuccess: (settingsNow) => {
+        const stored = draftOf(settingsNow);
+        setSaved(stored);
+        // an empty field went as 0; what is typed meanwhile stays
+        setDraft((latest) => (latest === draft ? stored : latest));
         setErrors({});
         toast.success("Настройки сохранены");
       },

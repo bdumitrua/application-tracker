@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
 import type { FieldValuesForm } from "@/hooks/useRecordForm";
+import { errorAt } from "@/lib/fieldErrors";
 import type { CustomField } from "@/lib/types";
 import { Field } from "../ui/Field";
 import { AddFieldMenu } from "./AddFieldMenu";
@@ -16,10 +17,7 @@ export function CustomFieldsSection({ form, fields }: Props) {
   const values = form.draft.field_values;
   const attached = fields.filter((field) => field.id in values);
   const available = fields.filter((field) => !(field.id in values));
-  const errorOf = (id: number) =>
-    Object.entries(form.errors).find(([key]) =>
-      key.startsWith(`field_values.${id}`),
-    )?.[1];
+  const errorOf = (id: number) => errorAt(form.errors, `field_values.${id}`);
 
   return (
     <FormSection

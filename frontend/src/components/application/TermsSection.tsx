@@ -1,10 +1,9 @@
 import type { ApplicationForm } from "@/hooks/useApplicationForm";
-import { parseNumber } from "@/lib/applicationDraft";
 import { CURRENCY_SYMBOLS, WORK_FORMAT_LABELS } from "@/lib/labels";
 import { CURRENCIES, WORK_FORMATS } from "@/lib/types";
 import { Chip } from "../ui/Chip";
 import { Field } from "../ui/Field";
-import { Input } from "../ui/Input";
+import { NumberInput } from "../ui/NumberInput";
 import { FormSection } from "./FormSection";
 
 type Props = { form: ApplicationForm };
@@ -41,25 +40,25 @@ export function TermsSection({ form }: Props) {
         </Field>
         <Field label="Зарплата" error={salaryError} className="sm:col-span-2">
           <div className="flex flex-wrap items-center gap-2">
-            <Input
-              type="number"
+            <NumberInput
               min={0}
+              step={1}
               inputMode="numeric"
               className="w-32 sm:w-36"
               placeholder="от"
-              value={draft.salary_from ?? ""}
-              onChange={(e) => set("salary_from", parseNumber(e.target.value))}
+              value={draft.salary_from}
+              onChange={(value) => set("salary_from", value)}
               aria-invalid={Boolean(errors.salary_from)}
             />
             <span className="text-fg-subtle">—</span>
-            <Input
-              type="number"
+            <NumberInput
               min={0}
+              step={1}
               inputMode="numeric"
               className="w-32 sm:w-36"
               placeholder="до"
-              value={draft.salary_to ?? ""}
-              onChange={(e) => set("salary_to", parseNumber(e.target.value))}
+              value={draft.salary_to}
+              onChange={(value) => set("salary_to", value)}
               aria-invalid={Boolean(errors.salary_to)}
             />
             <div className="flex gap-1">

@@ -1,12 +1,15 @@
-import { parseNumber } from "@/lib/applicationDraft";
+import { useState } from "react";
 import { cn } from "@/lib/cn";
 import {
   OFFSET_UNITS,
+  offsetAmount,
+  offsetMinutes,
+  offsetUnit,
   splitOffset,
   UNIT_LABELS,
-  UNIT_MINUTES,
+  type OffsetUnit,
 } from "@/lib/reminders";
-import { Input } from "../ui/Input";
+import { NumberInput } from "../ui/NumberInput";
 
 type Props = {
   minutes: number;
@@ -15,20 +18,26 @@ type Props = {
 
 /** "за [2] [мин|ч|дн] до" */
 export function OffsetInput({ minutes, onChange }: Props) {
-  const { amount, unit } = splitOffset(minutes);
+  const [picked, setPicked] = useState({
+    minutes,
+    unit: splitOffset(minutes).unit,
+  });
+  const unit = offsetUnit(picked, minutes);
+  const amount = offsetAmount(minutes, unit);
+
+  const handleChange = (nextAmount: number, nextUnit: OffsetUnit) => {
+    const next = offsetMinutes(nextAmount, nextUnit);
+    setPicked({ minutes: next, unit: nextUnit });
+    onChange(next);
+  };
 
   return (
     <div className="flex flex-wrap items-center gap-1.5 text-sm">
       <span className="text-fg-muted">за</span>
-      <Input
-        type="number"
+      <NumberInput
         min={0}
         value={amount}
-        onChange={(e) =>
-          onChange(
-            Math.max(0, parseNumber(e.target.value) ?? 0) * UNIT_MINUTES[unit],
-          )
-        }
+        onChange={(value) => value !== null && handleChange(value, unit)}
         className="h-8 w-16"
         aria-label="Сколько"
       />
@@ -38,7 +47,7 @@ export function OffsetInput({ minutes, onChange }: Props) {
             key={option}
             type="button"
             aria-pressed={unit === option}
-            onClick={() => onChange(amount * UNIT_MINUTES[option])}
+            onClick={() => handleChange(amount, option)}
             className={cn(
               "h-8 px-2.5 text-xs transition-colors",
               unit === option

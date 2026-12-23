@@ -1,9 +1,9 @@
 import type { ActionForm } from "@/hooks/useActionForm";
-import { parseNumber } from "@/lib/applicationDraft";
 import type { ActionType } from "@/lib/types";
 import { FormSection } from "../application/FormSection";
 import { Field } from "../ui/Field";
 import { Input } from "../ui/Input";
+import { NumberInput } from "../ui/NumberInput";
 
 type Props = { form: ActionForm };
 
@@ -46,14 +46,11 @@ export function ActionWhenSection({ form }: Props) {
         </Field>
         {isInterview ? (
           <Field label="Длительность, мин" error={errors.duration_minutes}>
-            <Input
-              type="number"
+            <NumberInput
               min={5}
               step={5}
-              value={draft.duration_minutes ?? ""}
-              onChange={(e) =>
-                set("duration_minutes", parseNumber(e.target.value))
-              }
+              value={draft.duration_minutes}
+              onChange={(value) => set("duration_minutes", value)}
               aria-invalid={Boolean(errors.duration_minutes)}
             />
           </Field>
