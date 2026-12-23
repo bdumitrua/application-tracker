@@ -382,8 +382,8 @@ Settings += { mailing_jitter_minutes: int (0..120, default 15),
 | GET | /telegram/dialogs/{peer_id}/topics | | `TelegramTopic[]` open topics of a forum |
 
 `send-self`, `dialogs` and `topics` wait up to 3 seconds for another request
-of the account to Telegram, then 503 «Telegram занят отправкой поста,
-попробуйте чуть позже» (MAIL-35); `GET /telegram/account` then answers with
+of the account to Telegram, then 503 «Telegram сейчас занят, попробуйте
+чуть позже» (MAIL-35); `GET /telegram/account` then answers with
 the last known state.
 
 MailingInput: `name`* (≤ 255), `format`*, `send_mode`*, `text` (≤ 16000 raw;

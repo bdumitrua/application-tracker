@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
 	"time"
 
@@ -30,7 +29,7 @@ const (
 
 var (
 	errDisconnected = httpx.Refuse("telegram", disconnected)
-	errBusy         = &httpx.Error{Status: http.StatusServiceUnavailable, Message: "Telegram занят отправкой поста, попробуйте чуть позже"}
+	errBusy         = &httpx.Error{Status: http.StatusServiceUnavailable, Message: "Telegram сейчас занят, попробуйте чуть позже"}
 )
 
 // takeTurn takes the connection of an account to Telegram: two at a time with one session may cost the session. It waits
@@ -178,8 +177,7 @@ func (s *Service) notify(ctx context.Context, userID int64, text string) (isLost
 		return false, nil
 	}
 	slog.WarnContext(ctx, "mailing notification not sent", "error", failure)
-	var network net.Error
-	if errors.Is(failure, context.DeadlineExceeded) || (errors.As(failure, &network) && network.Timeout()) {
+	if errors.Is(failure, settings.ErrUnanswered) {
 		return false, nil
 	}
 	s.quiet.Store(userID, s.now().Add(noticePause))

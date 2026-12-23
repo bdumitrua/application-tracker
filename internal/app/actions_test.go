@@ -499,6 +499,22 @@ func TestACT_10_OneReminderDoesNotHoldTheOthers(t *testing.T) {
 	want(t, "messages in one run", len(recorder.sent), 2)
 }
 
+func TestACT_10_AFailureOfOneReminderDoesNotEndTheRun(t *testing.T) {
+	recorder := &bot{}
+	instance := apptest.New(t, withBot(recorder))
+	client := instance.SignedIn(t, owner)
+	put(t, client, "/settings", object{"telegram_chat_id": "100"}).Want(t, http.StatusOK)
+	for range 3 {
+		add(t, client, "/actions", interview(object{"date": "2026-01-05", "time": "13:00", "reminders": []object{{"offset_minutes": 0}}}))
+	}
+	exec(t, instance, `UPDATE actions SET recurrence = '"broken"' WHERE id = 2`)
+	instance.Clock.Add(time.Hour)
+	if err := instance.App.SendReminders(context.Background()); err == nil {
+		t.Fatal("the failure is not told about")
+	}
+	want(t, "messages in one run", len(recorder.sent), 2)
+}
+
 func TestACT_10_AReminderWithoutAnAnswerIsNotSentAgain(t *testing.T) {
 	received := 0
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

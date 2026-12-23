@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http/httptrace"
-	"sync/atomic"
 	"time"
 
 	"github.com/bdumitrua/application-tracker-go/internal/db"
@@ -22,16 +20,6 @@ const (
 )
 
 const minutesPerDay = 24 * 60
-
-// watch follows the request of a notifier. After a failure isUnanswered tells that the whole message went out and only the
-// answer is missing: sent again, it would most likely come twice.
-func watch(ctx context.Context) (watched context.Context, isUnanswered func() bool) {
-	var written, answered atomic.Bool
-	return httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
-		WroteRequest:         func(info httptrace.WroteRequestInfo) { written.Store(info.Err == nil) },
-		GotFirstResponseByte: func() { answered.Store(true) },
-	}), func() bool { return written.Load() && !answered.Load() }
-}
 
 // Reminder is either so many minutes before the action or at an exact wall-clock time.
 type Reminder struct {
@@ -193,9 +181,8 @@ func (s *Service) send(ctx context.Context, id int64) error {
 		return err
 	}
 	text := message(found[0], offset, owner.Today(s.now()), s.publicURL)
-	watched, isUnanswered := watch(ctx)
-	err = s.notifier.Send(watched, *owner.TelegramChatID, text)
-	if err != nil && isUnanswered() {
+	err = s.notifier.Send(ctx, *owner.TelegramChatID, text)
+	if errors.Is(err, settings.ErrUnanswered) {
 		slog.WarnContext(ctx, "no answer about a reminder, it counts as sent", "reminder", id, "error", err)
 	} else if err != nil {
 		slog.WarnContext(ctx, "reminder not sent", "reminder", id, "attempt", attempts, "error", err)

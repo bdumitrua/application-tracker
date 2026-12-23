@@ -15,6 +15,7 @@ import (
 
 	"github.com/bdumitrua/application-tracker-go/internal/apptest"
 	"github.com/bdumitrua/application-tracker-go/internal/mailing"
+	"github.com/bdumitrua/application-tracker-go/internal/settings"
 )
 
 const (
@@ -304,7 +305,7 @@ func TestMAIL_35_TheInterfaceDoesNotWaitForAPost(t *testing.T) {
 		m.telegram.uploading = nil
 		m.telegram.profileErr = errors.New("a second connection")
 		m.Get(t, "/telegram/account").WantJSON(t, `{"data":{"connected":true,"name":"Анна","username":null}}`)
-		const busy = `{"message":"Telegram занят отправкой поста, попробуйте чуть позже"}`
+		const busy = `{"message":"Telegram сейчас занят, попробуйте чуть позже"}`
 		for path, method := range map[string]string{
 			"/telegram/dialogs": http.MethodGet, "/telegram/dialogs/-1000000000001/topics": http.MethodGet, mailingPath(id, "/send-self"): http.MethodPost,
 		} {
@@ -355,11 +356,22 @@ func TestMAIL_36_ANoticeThatMayHaveArrivedIsNotRepeated(t *testing.T) {
 	m := newMailer(t)
 	id := add(t, m.Client, "/mailings", daily(object{"schedule": once("2026-02-01", "13:00")}))
 	m.telegram.errs = []error{code("CHAT_WRITE_FORBIDDEN")}
-	m.bot.err = fmt.Errorf("reach the Telegram API: %w", context.DeadlineExceeded)
+	m.bot.err = fmt.Errorf("reach the Telegram API: %w", settings.ErrUnanswered)
 	m.post(t, id)
 	m.bot.err, m.bot.sent = nil, nil
 	m.tick(t, time.Hour)
 	want(t, "messages of the bot", m.bot.sent, "[]")
+}
+
+func TestMAIL_36_ANoticeThatDidNotReachTelegramInTimeIsRepeated(t *testing.T) {
+	m := newMailer(t)
+	id := add(t, m.Client, "/mailings", daily(object{"schedule": once("2026-02-01", "13:00")}))
+	m.telegram.errs = []error{code("CHAT_WRITE_FORBIDDEN")}
+	m.bot.err = fmt.Errorf("reach the Telegram API: %w", context.DeadlineExceeded)
+	m.post(t, id)
+	m.bot.err, m.bot.sent = nil, nil
+	m.tick(t, time.Hour)
+	want(t, "messages of the bot", len(m.bot.sent), 1)
 }
 
 func TestMAIL_36_ALongSummaryIsSplit(t *testing.T) {
