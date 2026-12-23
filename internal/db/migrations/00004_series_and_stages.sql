@@ -10,7 +10,7 @@ WHERE is_next_created = 1 AND recurrence IS NOT NULL AND (
         SELECT 1 FROM actions AS later
         WHERE later.user_id = closed.user_id AND later.id > closed.id
             AND later.recurrence ->> 'frequency' = closed.recurrence ->> 'frequency'
-            AND later.recurrence ->> 'until' = closed.recurrence ->> 'until'
+            AND later.recurrence ->> 'until' >= closed.recurrence ->> 'until'
             AND later.recurrence ->> 'occurrence' = closed.recurrence ->> 'occurrence' + 1
     )
 );

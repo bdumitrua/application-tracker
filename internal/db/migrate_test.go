@@ -51,6 +51,8 @@ func TestACT_5_TheUpgradeFreesTheSeriesThatEnded(t *testing.T) {
 	add("over between two dates", "2026-01-05", `{"frequency":"weekly","interval":1,"weekdays":[1],"ends":"until","until":"2026-01-08","occurrence":1}`, 1)
 	add("another series", "2026-01-06", `{"frequency":"weekly","interval":1,"weekdays":[2],"ends":"never","occurrence":2}`, 0)
 	add("went on, the next one repeats otherwise", "2026-02-02", `{"frequency":"daily","interval":1,"weekdays":[],"ends":"never","occurrence":1}`, 1)
+	add("went on, its end was moved later", "2026-01-05", `{"frequency":"daily","interval":7,"ends":"until","until":"2026-02-01","occurrence":1}`, 1)
+	add("the next one with another end", "2026-01-12", `{"frequency":"daily","interval":7,"ends":"until","until":"2026-06-01","occurrence":2}`, 0)
 	add("open", "2026-01-05", `{"frequency":"daily","interval":1,"ends":"never","occurrence":1}`, 0)
 	add("no series", "2026-01-05", "", 0)
 	run(t, old, `INSERT INTO statuses (user_id, name, name_key, color) VALUES (1, 'Новые', 'новые', 'blue')`)
@@ -72,13 +74,13 @@ func TestACT_5_TheUpgradeFreesTheSeriesThatEnded(t *testing.T) {
 		kept = append(kept, title)
 		return err
 	})
-	if got := strings.Join(kept, "; "); err != nil || got != "went on; went on, the next one repeats otherwise" {
+	if got := strings.Join(kept, "; "); err != nil || got != "went on; went on, the next one repeats otherwise; went on, its end was moved later" {
 		t.Fatalf("actions with a next instance = %q, %v, want those that have it", got, err)
 	}
 	var actions, applications int
 	if err := conn.QueryRowContext(context.Background(), `SELECT (SELECT count(*) FROM actions), (SELECT count(*) FROM applications)`).
-		Scan(&actions, &applications); err != nil || actions != 9 || applications != 1 {
-		t.Fatalf("%d actions and %d applications after the upgrade, %v, want 9 and 1", actions, applications, err)
+		Scan(&actions, &applications); err != nil || actions != 11 || applications != 1 {
+		t.Fatalf("%d actions and %d applications after the upgrade, %v, want 11 and 1", actions, applications, err)
 	}
 }
 
