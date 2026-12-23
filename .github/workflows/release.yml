@@ -1,0 +1,52 @@
+# Publishes a pushed version tag: the image first, then the GitHub release with the install script and the binaries,
+# so the script of the latest release never names an image that is not there yet. A rerun replaces the same files.
+name: release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Build and push the image
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          image=ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
+          printf '%s\n' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --use
+          docker buildx build --platform linux/amd64,linux/arm64 --build-arg VERSION="$version" --push \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label org.opencontainers.image.licenses=MIT \
+            --tag "$image:$version" --tag "$image:latest" .
+
+      - name: Collect the release files
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          docker buildx build --platform linux/amd64,linux/arm64 --build-arg VERSION="$version" \
+            --target binary --output type=local,dest=out .
+          mkdir dist
+          for arch in amd64 arm64; do
+            tar -czf "dist/tracker-linux-$arch.tar.gz" -C "out/linux_$arch" tracker -C "$PWD" LICENSE
+          done
+          sed "s/@VERSION@/$version/" deploy/install.sh >dist/install.sh
+          sh -n dist/install.sh
+          cd dist && sha256sum install.sh tracker-linux-*.tar.gz >SHA256SUMS
+
+      - name: Publish the release
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes --draft
+          gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          gh release edit "$GITHUB_REF_NAME" --draft=false
