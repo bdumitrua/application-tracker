@@ -1,6 +1,7 @@
 package action
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -42,6 +43,48 @@ func TestACT_4_NextDateOfASeries(t *testing.T) {
 				t.Fatalf("next = %q, want %q", got, test.want)
 			}
 		})
+	}
+}
+
+func TestACT_12_TheCalendarIsTheSameHoweverFarItIs(t *testing.T) {
+	from, today, until, count := day("2026-01-05"), day("2026-02-03"), "2027-03-20", int64(90)
+	for name, rule := range map[string]Rule{
+		"every day":          {Frequency: "daily", Interval: 1},
+		"every fifth day":    {Frequency: "daily", Interval: 5},
+		"some days":          {Frequency: "weekly", Interval: 1, Weekdays: []int{2, 4, 7}},
+		"every third week":   {Frequency: "weekly", Interval: 3, Weekdays: []int{1, 6}},
+		"every month":        {Frequency: "monthly", Interval: 1, MonthDay: 31},
+		"daily until a date": {Frequency: "daily", Interval: 2, Ends: "until", Until: &until},
+		"daily by count":     {Frequency: "daily", Interval: 2, Ends: "count", Count: &count, Occurrence: 3},
+		"weekly by count":    {Frequency: "weekly", Interval: 1, Weekdays: []int{1, 3}, Ends: "count", Count: &count, Occurrence: 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// The whole series is walked from its beginning, a later part of it is not
+			whole := rule.occurrences(from, today, today, day("2028-12-31"))
+			for _, start := range []string{"2026-02-03", "2026-02-04", "2026-07-30", "2027-03-19", "2028-02-28"} {
+				want := []time.Time{}
+				for _, date := range whole {
+					if !date.Before(day(start)) && !date.After(day(start).AddDate(0, 0, 40)) {
+						want = append(want, date)
+					}
+				}
+				if got := rule.occurrences(from, today, day(start), day(start).AddDate(0, 0, 40)); !slices.Equal(got, want) {
+					t.Errorf("from %s: %v, want %v", start, got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestACT_12_ACalendarFarFromTheStartIsNotWalkedDayByDay(t *testing.T) {
+	rule, began := Rule{Frequency: "weekly", Interval: 1, Weekdays: []int{1, 2, 3, 4, 5, 6, 7}}, time.Now()
+	for range 200 {
+		if got := len(rule.occurrences(day("1970-01-01"), day("1970-01-01"), day("2200-11-01"), day("2200-12-31"))); got != 61 {
+			t.Fatalf("%d dates, want 61", got)
+		}
+	}
+	if took := time.Since(began); took > time.Second {
+		t.Fatalf("a calendar with 200 series takes %v", took)
 	}
 }
 
