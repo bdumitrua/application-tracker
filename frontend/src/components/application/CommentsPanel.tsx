@@ -1,5 +1,6 @@
 import { SendHorizontal } from "lucide-react";
 import { useState } from "react";
+import { useUnsavedMark } from "@/hooks/useUnsavedMark";
 import { errorMessage } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import { useCommentMutations, type CommentOwner } from "@/lib/queries";
@@ -20,6 +21,7 @@ export function CommentsPanel({ owner, comments }: Props) {
   const [sendOnce] = useState(singleFlight);
   const { add, update, remove } = useCommentMutations(owner);
   const onError = (error: unknown) => toast.error(errorMessage(error));
+  useUnsavedMark(text.trim() !== "");
 
   const handleAdd = () => {
     const body = text.trim();

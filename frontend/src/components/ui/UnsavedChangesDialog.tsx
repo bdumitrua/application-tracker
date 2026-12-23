@@ -1,27 +1,21 @@
-import { useEffect } from "react";
 import { useBlocker } from "react-router";
+import { useUnsavedMark } from "@/hooks/useUnsavedMark";
 import { mustAskToLeave } from "@/lib/leaveGuard";
-import { hasUnsavedChanges, markUnsaved } from "@/lib/unsavedChanges";
+import { hasUnsavedChanges } from "@/lib/unsavedChanges";
 import { ConfirmDialog } from "./ConfirmDialog";
 
 type Props = { isDirty: boolean };
 
-/** Asks before a link, the Back button, or closing the tab drops unsaved changes */
+/**
+ * Asks before a link, the Back button, or closing the tab drops unsaved
+ * changes: of this form and of any other on the page (`useUnsavedMark`), since
+ * the router takes one blocker at a time.
+ */
 export function UnsavedChangesDialog({ isDirty }: Props) {
-  const blocker = useBlocker((leaving) => mustAskToLeave(isDirty, leaving));
-
-  useEffect(() => {
-    if (!isDirty) return;
-    const unmark = markUnsaved();
-    const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (hasUnsavedChanges()) event.preventDefault();
-    };
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => {
-      window.removeEventListener("beforeunload", onBeforeUnload);
-      unmark();
-    };
-  }, [isDirty]);
+  useUnsavedMark(isDirty);
+  const blocker = useBlocker((leaving) =>
+    mustAskToLeave(isDirty || hasUnsavedChanges(), leaving),
+  );
 
   return (
     <ConfirmDialog

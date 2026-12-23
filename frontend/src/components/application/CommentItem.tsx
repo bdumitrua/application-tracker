@@ -1,5 +1,6 @@
 import { ArrowRight, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { useUnsavedMark } from "@/hooks/useUnsavedMark";
 import { formatDateTime } from "@/lib/format";
 import type { Comment } from "@/lib/types";
 import { Button } from "../ui/Button";
@@ -13,6 +14,7 @@ type Props = {
 
 export function CommentItem({ comment, onUpdate, onDelete }: Props) {
   const [editText, setEditText] = useState<string | null>(null);
+  useUnsavedMark(editText !== null && editText !== (comment.body ?? ""));
 
   if (comment.type === "status_change") {
     return (
