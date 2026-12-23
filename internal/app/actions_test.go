@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -516,11 +517,11 @@ func TestACT_10_AFailureOfOneReminderDoesNotEndTheRun(t *testing.T) {
 }
 
 func TestACT_10_AReminderWithoutAnAnswerIsNotSentAgain(t *testing.T) {
-	received := 0
+	var received atomic.Int32
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Telegram has the message, and the connection breaks before its answer
 		_, _ = io.Copy(io.Discard, r.Body)
-		received++
+		received.Add(1)
 		conn, _, err := http.NewResponseController(w).Hijack()
 		if err != nil {
 			t.Error(err)
@@ -539,7 +540,7 @@ func TestACT_10_AReminderWithoutAnAnswerIsNotSentAgain(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	want(t, "messages", received, 1)
+	want(t, "messages", int(received.Load()), 1)
 	want(t, "sent_at", show(t, client, actionPath(id))["reminders"].([]any)[0].(object)["sent_at"], "2026-01-05T13:00:00Z")
 }
 
