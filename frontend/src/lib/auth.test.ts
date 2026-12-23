@@ -22,11 +22,17 @@ describe("loginPath", () => {
 });
 
 describe("safeNext", () => {
+  const ORIGIN = "http://tracker.test:8080";
+
   it.each([
     ["/import/hh#{}", "/import/hh#{}"],
+    [
+      "/import/hh#%7B%22a%22%3A%22%D0%B1%22%7D",
+      "/import/hh#%7B%22a%22%3A%22%D0%B1%22%7D",
+    ],
     ["/actions/5?tab=files", "/actions/5?tab=files"],
   ])("AUTH-13 returns to %s", (next, expected) => {
-    expect(safeNext(next)).toBe(expected);
+    expect(safeNext(next, ORIGIN)).toBe(expected);
   });
 
   it.each([
@@ -35,11 +41,21 @@ describe("safeNext", () => {
     "https://evil.example",
     "//evil.example",
     "/\\evil.example",
+    // browsers drop tabs and line breaks from an address before they read it
+    "/\t/evil.example",
+    "/\n/evil.example",
+    "/\r/evil.example",
+    "/\t\\evil.example",
+    "\t//evil.example",
+    "/\t/evil.example/import/hh#{}",
+    "http://tracker.test:8080/table",
+    "http://[",
     "javascript:alert(1)",
     "board",
     "/login",
     "/login?next=%2Fboard",
-  ])("falls back to the board for %j", (next) => {
-    expect(safeNext(next)).toBe("/board");
+    "/./login",
+  ])("AUTH-13 falls back to the board for %j", (next) => {
+    expect(safeNext(next, ORIGIN)).toBe("/board");
   });
 });

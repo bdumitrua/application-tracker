@@ -9,7 +9,7 @@ import { useLogin } from "@/lib/queries";
 
 export function LoginScreen() {
   const [params] = useSearchParams();
-  const next = safeNext(params.get("next"));
+  const next = safeNext(params.get("next"), window.location.origin);
   const login = useLogin();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
