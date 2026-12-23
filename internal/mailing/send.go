@@ -409,6 +409,9 @@ func (s *Service) post(ctx context.Context, a *attempt) error {
 				return err
 			}
 			a.record["warning"] = "Не удалось удалить предыдущий пост"
+		} else {
+			// The first try before a flood wait may have failed to delete it
+			a.record["warning"] = nil
 		}
 	}
 	return s.telegram.Send(limited, a.userID, to, messages, func(ids []int) error {

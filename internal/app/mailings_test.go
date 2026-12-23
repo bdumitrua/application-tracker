@@ -203,3 +203,19 @@ func TestMAIL_1_WithoutTelegramNothingIsConnected(t *testing.T) {
 		t.Fatal("the mailing is gone")
 	}
 }
+
+func TestMAIL_28_SettingsOfTheMailings(t *testing.T) {
+	client := apptest.New(t).SignedIn(t, owner)
+	for key, limits := range map[string][3]int{
+		"mailing_jitter_minutes": {15, 0, 120}, "mailing_pause_min_seconds": {30, 5, 120}, "mailing_pause_max_seconds": {120, 30, 3600},
+		"mailing_daily_limit": {20, 1, 500}, "mailing_error_threshold": {3, 1, 20},
+	} {
+		want(t, "the default of "+key, show(t, client, "/settings")[key], limits[0])
+		for _, wrong := range []int{limits[1] - 1, limits[2] + 1} {
+			put(t, client, "/settings", object{key: wrong}).Want(t, http.StatusUnprocessableEntity)
+		}
+		for _, value := range []int{limits[1], limits[2], limits[0]} {
+			put(t, client, "/settings", object{key: value}).Want(t, http.StatusOK)
+		}
+	}
+}

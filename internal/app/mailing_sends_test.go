@@ -326,6 +326,19 @@ func TestMAIL_18_ThePreviousPostIsDeletedFirst(t *testing.T) {
 	m.wantLog(t, id, "Чат 1 sent Не удалось удалить предыдущий пост", "Чат 1 sent", "Чат 1 sent")
 }
 
+func TestMAIL_18_ARepeatedSendForgetsTheWarningOfTheFirstTry(t *testing.T) {
+	m := newMailer(t)
+	id := add(t, m.Client, "/mailings", daily(object{"chats": []object{chat("1", object{"delete_previous": true})}}))
+	m.sendNow(t, id, 1)
+	m.tick(t, time.Minute)
+	m.telegram.deleteErr, m.telegram.errs = flood(20), []error{flood(20)}
+	m.sendNow(t, id, 1)
+	m.tick(t, time.Minute)
+	m.telegram.deleteErr = nil
+	m.tick(t, 20*time.Second)
+	m.wantLog(t, id, "Чат 1 sent", "Чат 1 sent")
+}
+
 func TestMAIL_19_SendNowSkipsPausedChatsAndARepeatChangesNothing(t *testing.T) {
 	m := newMailer(t)
 	id := add(t, m.Client, "/mailings", daily(object{"chats": []object{chat("1", nil), chat("2", object{"paused": true})}}))
