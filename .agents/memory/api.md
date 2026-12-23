@@ -11,7 +11,8 @@ token: a write whose `Origin` (or `Sec-Fetch-Site`) is another site gets 403.
 Every route except `POST /login` and `GET /health` (204, for the container's
 health check) needs a session; every record is the signed-in account's, ids of
 other accounts are 404 in the URL and 422 in a payload; a reorder skips them.
-Dates `YYYY-MM-DD`, timestamps ISO 8601. Ids are integers.
+Dates `YYYY-MM-DD`, from 1970 to 2200 except in custom fields and filters;
+timestamps ISO 8601. Ids are integers.
 
 ## Enums
 
@@ -204,11 +205,12 @@ never returned (404 by id) and their reminders are not sent.
 - Reminder fire time (UTC): whole days of an offset are calendar days in the
   user's timezone, the rest real minutes; all-day actions count the offset
   from `all_day_reminder_time` on their date. Changing the timezone or that time recomputes
-  pending reminders of open actions.
+  the pending reminders.
 - The scheduler looks for due reminders every minute: pending ones older than
   10 minutes, of closed or hidden actions, or all due ones while Telegram is
   not configured are marked skipped; the rest are sent (3 tries, then
-  `failed_at` and an error log with the reminder id).
+  `failed_at` and an error log with the reminder id; no answer after the whole
+  message went out counts as sent).
 - A reminder is plain text with an «Открыть: <public URL>/actions/{id}» line.
 
 ## Rules

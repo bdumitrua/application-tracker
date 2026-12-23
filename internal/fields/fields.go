@@ -115,7 +115,7 @@ func (f field) read(in *httpx.Input, key string) any {
 		}
 		return nil
 	case "date":
-		return in.Date(key, f.name)
+		return in.AnyDate(key, f.name)
 	case "checkbox":
 		return in.Bool(key, f.name)
 	case "number":

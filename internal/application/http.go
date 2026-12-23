@@ -85,10 +85,10 @@ func filter(in *httpx.Input) (conditions []string, args []any) {
 		conditions = append(conditions, `work_format IN (`+db.Placeholders(len(formats))+`)`)
 		args = append(args, db.Args(formats)...)
 	}
-	if from := in.Date("applied_from", "Дата отклика"); from != nil {
+	if from := in.AnyDate("applied_from", "Дата отклика"); from != nil {
 		conditions, args = append(conditions, `applied_at >= ?`), append(args, *from)
 	}
-	if to := in.Date("applied_to", "Дата отклика"); to != nil {
+	if to := in.AnyDate("applied_to", "Дата отклика"); to != nil {
 		conditions, args = append(conditions, `applied_at <= ?`), append(args, *to)
 	}
 	// The salary range overlaps the wanted one; a single bound counts as a point

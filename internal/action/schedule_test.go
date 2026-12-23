@@ -76,3 +76,16 @@ func TestACT_7_FireTimeOfAReminder(t *testing.T) {
 		})
 	}
 }
+
+func TestACT_7_ASkippedHourMovesForwardWestOfUTCToo(t *testing.T) {
+	newYork, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 02:30 does not exist on the day before
+	date, clock, dayBefore := "2026-03-09", "02:30", int64(1440)
+	got := (schedule{newYork, "10:00"}).fireAt(&date, &clock, &Reminder{OffsetMinutes: &dayBefore})
+	if want := "2026-03-08T07:30:00Z"; *got != want {
+		t.Fatalf("fireAt = %q, want %q: 03:30 on the clock", *got, want)
+	}
+}

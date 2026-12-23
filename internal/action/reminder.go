@@ -3,8 +3,11 @@ package action
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net/http/httptrace"
+	"sync/atomic"
 	"time"
 
 	"github.com/bdumitrua/application-tracker-go/internal/db"
@@ -19,6 +22,16 @@ const (
 )
 
 const minutesPerDay = 24 * 60
+
+// watch follows the request of a notifier. After a failure isUnanswered tells that the whole message went out and only the
+// answer is missing: sent again, it would most likely come twice.
+func watch(ctx context.Context) (watched context.Context, isUnanswered func() bool) {
+	var written, answered atomic.Bool
+	return httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		WroteRequest:         func(info httptrace.WroteRequestInfo) { written.Store(info.Err == nil) },
+		GotFirstResponseByte: func() { answered.Store(true) },
+	}), func() bool { return written.Load() && !answered.Load() }
+}
 
 // Reminder is either so many minutes before the action or at an exact wall-clock time.
 type Reminder struct {
@@ -50,9 +63,10 @@ func (s schedule) fireAt(date, clock *string, reminder *Reminder) *string {
 		if clock == nil {
 			clock = &s.allDayTime
 		}
-		moment = settings.Moment(*date+" "+*clock, s.zone)
+		day, _ := time.Parse(time.DateOnly, *date)
 		offset := int(*reminder.OffsetMinutes)
-		moment = moment.AddDate(0, 0, -(offset / minutesPerDay)).Add(-time.Duration(offset%minutesPerDay) * time.Minute)
+		day = day.AddDate(0, 0, -(offset / minutesPerDay))
+		moment = settings.Moment(day.Format(time.DateOnly)+" "+*clock, s.zone).Add(-time.Duration(offset%minutesPerDay) * time.Minute)
 	}
 	text := db.Time(moment)
 	return &text
@@ -93,7 +107,8 @@ func (s *Service) syncReminders(ctx context.Context, tx *sql.Tx, actionID int64,
 
 const pending = `sent_at IS NULL AND skipped_at IS NULL AND failed_at IS NULL`
 
-// SettingsChanged moves the waiting reminders of open actions together with the wall clock of the account.
+// SettingsChanged moves the waiting reminders together with the wall clock of the account, those of closed actions too:
+// a closed action may be opened again.
 func (s *Service) SettingsChanged(ctx context.Context, tx *sql.Tx, userID int64, before, after *settings.Settings) error {
 	if before.Location().String() == after.Location().String() && before.AllDayReminderTime == after.AllDayReminderTime {
 		return nil
@@ -101,7 +116,7 @@ func (s *Service) SettingsChanged(ctx context.Context, tx *sql.Tx, userID int64,
 	plan, now, moved := scheduleOf(after), db.Time(s.now()), map[int64]*string{}
 	err := db.Each(ctx, tx, `SELECT action_reminders.id, offset_minutes, fire_at_local, date, time
 		FROM action_reminders JOIN actions ON actions.id = action_id
-		WHERE user_id = ? AND `+pending+` AND `+open+` AND `+visible, []any{userID}, func(rows *sql.Rows) error {
+		WHERE user_id = ? AND `+pending+` AND `+visible, []any{userID}, func(rows *sql.Rows) error {
 		var one Reminder
 		var date, clock *string
 		err := rows.Scan(&one.ID, &one.OffsetMinutes, &one.At, &date, &clock)
@@ -137,12 +152,13 @@ func (s *Service) SendDue(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	var failures []error
 	for _, id := range due {
 		if err := s.send(ctx, id); err != nil {
-			return err
+			failures = append(failures, fmt.Errorf("reminder %d: %w", id, err))
 		}
 	}
-	return nil
+	return errors.Join(failures...)
 }
 
 // send sends one reminder. The attempt is written before the message goes out: an instance that dies in between tries at
@@ -150,8 +166,13 @@ func (s *Service) SendDue(ctx context.Context) error {
 func (s *Service) send(ctx context.Context, id int64) error {
 	var actionID, userID, attempts int64
 	var offset *int64
-	if err := s.conn.QueryRowContext(ctx, `SELECT actions.id, user_id, offset_minutes, attempts FROM action_reminders
-		JOIN actions ON actions.id = action_id WHERE action_reminders.id = ?`, id).Scan(&actionID, &userID, &offset, &attempts); err != nil {
+	err := s.conn.QueryRowContext(ctx, `SELECT actions.id, user_id, offset_minutes, attempts FROM action_reminders
+		JOIN actions ON actions.id = action_id WHERE action_reminders.id = ?`, id).Scan(&actionID, &userID, &offset, &attempts)
+	if errors.Is(err, sql.ErrNoRows) {
+		// Deleted while the reminders before it were going out
+		return nil
+	}
+	if err != nil {
 		return fmt.Errorf("read a reminder: %w", err)
 	}
 	owner, err := settings.Load(ctx, s.conn, userID)
@@ -172,7 +193,11 @@ func (s *Service) send(ctx context.Context, id int64) error {
 		return err
 	}
 	text := message(found[0], offset, owner.Today(s.now()), s.publicURL)
-	if err := s.notifier.Send(ctx, *owner.TelegramChatID, text); err != nil {
+	watched, isUnanswered := watch(ctx)
+	err = s.notifier.Send(watched, *owner.TelegramChatID, text)
+	if err != nil && isUnanswered() {
+		slog.WarnContext(ctx, "no answer about a reminder, it counts as sent", "reminder", id, "error", err)
+	} else if err != nil {
 		slog.WarnContext(ctx, "reminder not sent", "reminder", id, "attempt", attempts, "error", err)
 		if attempts < sendAttempts {
 			return nil

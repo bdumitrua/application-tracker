@@ -189,8 +189,14 @@ func Enum[T ~string](in *Input, field, label string, allowed []T) *T {
 	return nil
 }
 
-// Date reads a calendar date YYYY-MM-DD.
+// Date reads a calendar date YYYY-MM-DD of our time: a series or a calendar walks from it day by day.
 func (in *Input) Date(field, label string) *string {
+	return in.ofOurTime(field, label, in.AnyDate(field, label))
+}
+
+// AnyDate reads a calendar date YYYY-MM-DD that is only kept or compared. A company may be founded in 1898, and the year
+// 0002 is what a filter gets while 2026 is being typed.
+func (in *Input) AnyDate(field, label string) *string {
 	return in.layout(field, label, time.DateOnly, "ГГГГ-ММ-ДД")
 }
 
@@ -201,7 +207,18 @@ func (in *Input) Clock(field, label string) *string {
 
 // Moment reads a wall-clock date and time YYYY-MM-DD HH:MM.
 func (in *Input) Moment(field, label string) *string {
-	return in.layout(field, label, "2006-01-02 15:04", "ГГГГ-ММ-ДД ЧЧ:ММ")
+	return in.ofOurTime(field, label, in.layout(field, label, "2006-01-02 15:04", "ГГГГ-ММ-ДД ЧЧ:ММ"))
+}
+
+func (in *Input) ofOurTime(field, label string, moment *string) *string {
+	if moment == nil {
+		return nil
+	}
+	if year := (*moment)[:4]; year < "1970" || year > "2200" {
+		in.Failf(field, "Поле «%s» должно быть датой с 1970 по 2200 год.", label)
+		return nil
+	}
+	return moment
 }
 
 func (in *Input) layout(field, label, layout, shown string) *string {

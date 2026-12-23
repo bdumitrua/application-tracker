@@ -4,14 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/bdumitrua/application-tracker-go/internal/app"
 	"github.com/bdumitrua/application-tracker-go/internal/apptest"
+	"github.com/bdumitrua/application-tracker-go/internal/telegram"
 )
 
 // bot records what is sent instead of sending it.
@@ -70,6 +73,7 @@ func TestACT_1_ActionKeepsEveryField(t *testing.T) {
 func TestACT_2_WrongFieldsAreRefused(t *testing.T) {
 	client := apptest.New(t).SignedIn(t, owner)
 	add(t, client, "/companies", object{"name": "Альфа", "contacts": []object{{"name": "Анна"}}})
+	beta := addCompany(t, client, "Бета")
 	for name, test := range map[string]struct {
 		body           object
 		field, message string
@@ -83,6 +87,9 @@ func TestACT_2_WrongFieldsAreRefused(t *testing.T) {
 		"no weekdays": {
 			object{"recurrence": object{"frequency": "weekly", "interval": 1, "ends": "never"}},
 			"recurrence.weekdays", "Выберите дни недели.",
+		},
+		"contact of another company": {
+			object{"company_id": beta, "contact_ids": []int{1}}, "contact_ids", "Контакт не относится к компании задачи.",
 		},
 		"contact without a company": {object{"contact_ids": []int{1}}, "contact_ids", "Контакт не относится к компании задачи."},
 		"empty reminder": {
@@ -151,6 +158,44 @@ func TestACT_5_ClosingAnInstanceAddsTheNextOneOnce(t *testing.T) {
 	wantIDs(t, client, "/actions", id, id+1)
 }
 
+func TestACT_5_ClosingByASaveCopiesTheNewFieldsButNoFiles(t *testing.T) {
+	client := apptest.New(t).SignedIn(t, owner)
+	daily := object{"frequency": "daily", "interval": 1, "ends": "never"}
+	id := add(t, client, "/actions", interview(object{"recurrence": daily}))
+	upload(t, client, actionPath(id)+"/files", "a.txt", "a")
+	changed := interview(object{"title": "Второй созвон", "date": "2026-01-10", "recurrence": daily, "progress": "done"})
+	put(t, client, actionPath(id), changed).Want(t, http.StatusOK)
+	next := show(t, client, actionPath(id+1))
+	want(t, "the next instance", fmt.Sprint(next["title"], next["date"], next["progress"], next["files"]), "Второй созвон2026-01-11planned[]")
+	put(t, client, actionPath(id), changed).Want(t, http.StatusOK)
+	wantIDs(t, client, "/actions", id, id+1)
+}
+
+func TestACT_5_ASeriesGoesOnAfterItsEndIsMoved(t *testing.T) {
+	client := apptest.New(t).SignedIn(t, owner)
+	weekly := func(until string) object {
+		return object{
+			"type": "other", "title": "План", "date": "2026-01-05", "progress": "planned",
+			"recurrence": object{"frequency": "weekly", "interval": 1, "weekdays": []int{1}, "ends": "until", "until": until},
+		}
+	}
+	id := add(t, client, "/actions", weekly("2026-01-06"))
+	closing := func() any {
+		t.Helper()
+		var answer object
+		client.Do(t, http.MethodPatch, actionPath(id)+"/progress", object{"progress": "done"}).Want(t, http.StatusOK).Into(t, &answer)
+		if next, ok := answer["next"].(object); ok {
+			return next["date"]
+		}
+		return nil
+	}
+	want(t, "the instance after the last one", closing(), nil)
+	put(t, client, actionPath(id), weekly("2026-02-01")).Want(t, http.StatusOK)
+	calendar := show(t, client, "/actions/calendar?from=2026-01-01&to=2026-02-28")
+	want(t, "projected instances after the end was moved", len(calendar["projected"].([]any)), 3)
+	want(t, "the instance after a second close", closing(), "2026-01-12")
+}
+
 func TestACT_6_CalendarShowsTheRestOfASeries(t *testing.T) {
 	client := apptest.New(t).SignedIn(t, owner)
 	id := add(t, client, "/actions", object{
@@ -171,6 +216,22 @@ func TestACT_6_CalendarShowsTheRestOfASeries(t *testing.T) {
 	want(t, "projected dates after a reopen", dates(), "2026-03-31 ")
 	client.Get(t, "/actions/calendar?from=2026-01-01&to=2026-03-04").Want(t, http.StatusUnprocessableEntity).
 		WantJSON(t, refusal("to", "Период — не больше 62 дней."))
+}
+
+func TestACT_12_DatesAreOfOurTime(t *testing.T) {
+	client := apptest.New(t).SignedIn(t, owner)
+	const message = "Поле «%s» должно быть датой с 1970 по 2200 год."
+	for _, date := range []string{"0026-01-07", "1969-12-31", "2201-01-01"} {
+		client.Post(t, "/actions", interview(object{"date": date})).Want(t, http.StatusUnprocessableEntity).
+			WantJSON(t, refusal("date", fmt.Sprintf(message, "Дата")))
+	}
+	client.Post(t, "/actions", interview(object{"date": "2200-12-31"})).Want(t, http.StatusCreated)
+	client.Get(t, "/actions/calendar?from=2200-12-31&to=2201-01-01").Want(t, http.StatusUnprocessableEntity).
+		WantJSON(t, refusal("to", fmt.Sprintf(message, "Конец периода")))
+	// A company may be older, and a filter gets such a year while it is being typed
+	founded := add(t, client, "/custom-fields", object{"name": "Основана", "type": "date", "scope": "company"})
+	client.Post(t, "/companies", object{"name": "Альфа", "field_values": object{fmt.Sprint(founded): "1898-05-01"}}).Want(t, http.StatusCreated)
+	wantIDs(t, client, "/applications?applied_from=0002-01-01")
 }
 
 func TestACT_8_and_AUTH_11_DueRemindersAreSentOnceToTheOwner(t *testing.T) {
@@ -345,6 +406,26 @@ func TestSET_2_ANewTimezoneMovesTheWaitingReminders(t *testing.T) {
 	want(t, "messages at 18:00 in Tbilisi", len(recorder.sent), 1)
 }
 
+func TestSET_2_AReopenedActionRemindsInTheNewTimezone(t *testing.T) {
+	recorder := &bot{}
+	instance := apptest.New(t, withBot(recorder))
+	client := instance.SignedIn(t, owner)
+	put(t, client, "/settings", object{"telegram_chat_id": "100"}).Want(t, http.StatusOK)
+	id := add(t, client, "/actions", interview(object{"date": "2026-01-05", "time": "18:00", "reminders": []object{{"offset_minutes": 0}}}))
+	progress := func(value string) {
+		t.Helper()
+		client.Do(t, http.MethodPatch, actionPath(id)+"/progress", object{"progress": value}).Want(t, http.StatusOK)
+	}
+	progress("done")
+	put(t, client, "/settings", object{"timezone": "Asia/Tbilisi"}).Want(t, http.StatusOK)
+	progress("planned")
+	instance.Clock.Add(2 * time.Hour)
+	if err := instance.App.SendReminders(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	want(t, "messages at 18:00 in Tbilisi", len(recorder.sent), 1)
+}
+
 func TestSET_2_ANewAllDayTimeMovesTheWaitingReminders(t *testing.T) {
 	recorder := &bot{}
 	instance := apptest.New(t, withBot(recorder))
@@ -385,6 +466,65 @@ func TestACT_8_AReminderSentDuringAStopIsNotRepeated(t *testing.T) {
 		t.Fatal(err)
 	}
 	want(t, "messages", len(recorder.sent), 1)
+}
+
+// deleting deletes an action while the message about another one goes out.
+type deleting struct {
+	bot
+	delete func()
+}
+
+func (d *deleting) Send(ctx context.Context, chatID, text string) error {
+	err := d.bot.Send(ctx, chatID, text)
+	if d.delete != nil {
+		d.delete()
+		d.delete = nil
+	}
+	return err
+}
+
+func TestACT_10_OneReminderDoesNotHoldTheOthers(t *testing.T) {
+	recorder := &deleting{}
+	instance := apptest.New(t, func(config *app.Config) { config.Notifier = recorder })
+	client := instance.SignedIn(t, owner)
+	put(t, client, "/settings", object{"telegram_chat_id": "100"}).Want(t, http.StatusOK)
+	for range 3 {
+		add(t, client, "/actions", interview(object{"date": "2026-01-05", "time": "13:00", "reminders": []object{{"offset_minutes": 0}}}))
+	}
+	recorder.delete = func() { remove(t, client, actionPath(2)) }
+	instance.Clock.Add(time.Hour)
+	if err := instance.App.SendReminders(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	want(t, "messages in one run", len(recorder.sent), 2)
+}
+
+func TestACT_10_AReminderWithoutAnAnswerIsNotSentAgain(t *testing.T) {
+	received := 0
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Telegram has the message, and the connection breaks before its answer
+		_, _ = io.Copy(io.Discard, r.Body)
+		received++
+		conn, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		_ = conn.Close()
+	}))
+	defer api.Close()
+	instance := apptest.New(t, func(config *app.Config) { config.Notifier = telegram.NewBot(api.URL, "token") })
+	client := instance.SignedIn(t, owner)
+	put(t, client, "/settings", object{"telegram_chat_id": "100"}).Want(t, http.StatusOK)
+	id := add(t, client, "/actions", interview(object{"date": "2026-01-05", "time": "13:00", "reminders": []object{{"offset_minutes": 0}}}))
+	instance.Clock.Add(time.Hour)
+	for range 2 {
+		if err := instance.App.SendReminders(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want(t, "messages", received, 1)
+	want(t, "sent_at", show(t, client, actionPath(id))["reminders"].([]any)[0].(object)["sent_at"], "2026-01-05T13:00:00Z")
 }
 
 func TestACT_10_TheThirdTryStillSends(t *testing.T) {

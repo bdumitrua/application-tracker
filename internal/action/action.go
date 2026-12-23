@@ -224,18 +224,21 @@ func (s *Service) setProgress(ctx context.Context, tx *sql.Tx, current *Action, 
 	if progress == "done" {
 		columns["completed_at"] = now
 	}
-	closes := progress == "done" || progress == "cancelled"
-	adds := closes && current.Recurrence != nil && current.Date != nil && !current.isNextCreated
-	if adds {
-		columns["is_next_created"] = true
-	}
-	if err := db.Update(ctx, tx, "actions", current.ID, columns); err != nil || !adds {
+	if err := db.Update(ctx, tx, "actions", current.ID, columns); err != nil {
 		return 0, err
 	}
-	return s.createNext(ctx, tx, current)
+	closes := progress == "done" || progress == "cancelled"
+	if !closes || current.Recurrence == nil || current.Date == nil || current.isNextCreated {
+		return 0, nil
+	}
+	nextID, err := s.createNext(ctx, tx, current)
+	if err != nil || nextID == 0 {
+		return 0, err
+	}
+	return nextID, db.Update(ctx, tx, "actions", current.ID, map[string]any{"is_next_created": true})
 }
 
-// createNext adds the instance after a closed one. Its notes, outcome, files and exact-time reminders stay with the
+// createNext adds the instance after a closed one and returns its id, or 0 when the series is over. Its notes, outcome, files and exact-time reminders stay with the
 // closed one.
 func (s *Service) createNext(ctx context.Context, tx *sql.Tx, closed *Action) (int64, error) {
 	owner, err := settings.Load(ctx, tx, account.Current(ctx).ID)
