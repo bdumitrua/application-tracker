@@ -1,0 +1,149 @@
+@import "tailwindcss";
+
+/* Dark theme only: these tokens are the whole palette, classes never use raw colors */
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+
+  --color-bg: #0b0d12;
+  --color-surface: #11141b;
+  --color-surface-2: #171b24;
+  --color-surface-3: #1e232e;
+  --color-border: #252b37;
+  --color-border-strong: #343b4a;
+  --color-fg: #e7e9ef;
+  --color-fg-muted: #9aa3b3;
+  --color-fg-subtle: #687083;
+  --color-accent: #7c6cf6;
+  --color-accent-hover: #8f82ff;
+  --color-accent-fg: #ffffff;
+  --color-danger: #f0526b;
+  --color-success: #34d399;
+  --color-mark: #fbbf24;
+  --color-overlay: #05060a;
+
+  --color-status-slate: #94a3b8;
+  --color-status-blue: #60a5fa;
+  --color-status-violet: #a78bfa;
+  --color-status-amber: #fbbf24;
+  --color-status-emerald: #34d399;
+  --color-status-rose: #fb7185;
+  --color-status-cyan: #22d3ee;
+  --color-status-orange: #fb923c;
+
+  --animate-fade-in: fade-in 120ms ease-out;
+  --animate-pop-in: pop-in 140ms ease-out;
+  --animate-slide-up: slide-up 180ms ease-out;
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      transform: scale(0.97) translateY(4px);
+    }
+  }
+  @keyframes slide-up {
+    from {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+  }
+}
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  @apply bg-bg text-fg antialiased;
+  font-feature-settings: "cv11", "ss01";
+}
+
+::selection {
+  @apply bg-accent/40;
+}
+
+/* Thin dark scrollbars: the board scrolls horizontally all the time */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-strong) transparent;
+}
+
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* FullCalendar in the dark theme: its variables mapped to our tokens.
+   Its own CSS is not layered, so a few rules below override it directly. */
+.action-calendar {
+  --fc-border-color: var(--color-border);
+  --fc-page-bg-color: var(--color-bg);
+  --fc-neutral-bg-color: var(--color-surface-2);
+  --fc-neutral-text-color: var(--color-fg-muted);
+  --fc-list-event-hover-bg-color: var(--color-surface-2);
+  --fc-today-bg-color: color-mix(in oklab, var(--color-accent) 8%, transparent);
+  --fc-now-indicator-color: var(--color-danger);
+  --fc-highlight-color: color-mix(
+    in oklab,
+    var(--color-accent) 15%,
+    transparent
+  );
+  --fc-button-text-color: var(--color-fg);
+  --fc-button-bg-color: var(--color-surface-2);
+  --fc-button-border-color: var(--color-border);
+  --fc-button-hover-bg-color: var(--color-surface-3);
+  --fc-button-hover-border-color: var(--color-border-strong);
+  --fc-button-active-bg-color: color-mix(
+    in oklab,
+    var(--color-accent) 20%,
+    transparent
+  );
+  --fc-button-active-border-color: color-mix(
+    in oklab,
+    var(--color-accent) 60%,
+    transparent
+  );
+  --fc-small-font-size: 0.75rem;
+  font-size: 0.8125rem;
+}
+
+.action-calendar .fc .fc-toolbar {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.action-calendar .fc .fc-toolbar-title {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.action-calendar .fc .fc-button {
+  padding: 0.25rem 0.6rem;
+  font-size: 0.8125rem;
+  border-radius: 0.5rem;
+  box-shadow: none;
+}
+.action-calendar .fc .fc-button:focus {
+  box-shadow: none;
+}
+.action-calendar .fc a {
+  color: inherit;
+}
+.action-calendar .fc-event {
+  cursor: pointer;
+}
+.action-calendar .fc-event.is-projected {
+  border-style: dashed;
+  opacity: 0.55;
+}
+.action-calendar .fc-event.is-done {
+  opacity: 0.45;
+}
+.action-calendar .fc-event.is-cancelled {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
