@@ -64,7 +64,9 @@ func (s Schedule) Next(after time.Time, zone *time.Location) Slot {
 	case Interval:
 		start, _ := time.Parse(time.DateOnly, *s.StartDate)
 		step := int(*s.EveryDays)
-		passed := max(0, int(today.Sub(start).Hours()/24))
+		// By the seconds: a duration holds no more than 292 years
+		const secondsPerDay = 24 * 60 * 60
+		passed := max(0, int((today.Unix()-start.Unix())/secondsPerDay))
 		next := start.AddDate(0, 0, passed/step*step)
 		if slot := s.slot(next); slot.In(zone).After(after) {
 			return slot
