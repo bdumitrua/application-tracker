@@ -30,19 +30,20 @@ const (
 var (
 	ErrSignedOut   = &httpx.Error{Status: http.StatusUnauthorized, Message: "Войдите в аккаунт"}
 	errCredentials = httpx.Refuse("email", "Неверный email или пароль")
-	errTooMany     = &httpx.Error{
+	// ErrTooMany answers any button that was pressed too often.
+	ErrTooMany = &httpx.Error{
 		Status:  http.StatusTooManyRequests,
 		Message: "Слишком много попыток, попробуйте через минуту",
 	}
 )
 
 // SignIn checks the password and starts a session; the token goes into the cookie.
-func (s *Service) SignIn(ctx context.Context, email, password, ip string) (string, User, error) {
+func (s *Service) SignIn(ctx context.Context, email, password, client string) (string, User, error) {
 	email = NormalizeEmail(email)
-	key := email + "|" + ip
+	key := email + "|" + client
 	// The attempt counts before the check, so parallel guesses cannot slip past the limit
-	if !s.failures.take(key) {
-		return "", User{}, errTooMany
+	if !s.failures.Take(key) {
+		return "", User{}, ErrTooMany
 	}
 	id, hash, err := s.find(ctx, email)
 	if err != nil && !errors.Is(err, ErrUnknown) {
@@ -52,10 +53,16 @@ func (s *Service) SignIn(ctx context.Context, email, password, ip string) (strin
 	if !known {
 		hash = string(s.decoy)
 	}
-	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)); err != nil || !known {
+	leave, ok := s.checks.Enter(ctx, "")
+	if !ok {
+		return "", User{}, httpx.ErrBusy
+	}
+	err = bcrypt.CompareHashAndPassword([]byte(hash), []byte(password))
+	leave()
+	if err != nil || !known {
 		return "", User{}, errCredentials
 	}
-	s.failures.clear(key)
+	s.failures.Clear(key)
 
 	token := rand.Text() + rand.Text()
 	now := s.now()

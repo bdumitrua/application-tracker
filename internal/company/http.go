@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"math"
 	"net/http"
 	"strings"
 
@@ -40,7 +39,7 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if countries := in.List("country", "Страна", math.MaxInt32); len(countries) > 0 {
+	if countries := in.List("country", "Страна", httpx.MaxItems); len(countries) > 0 {
 		conditions = append(conditions, `country IN (`+db.Placeholders(len(countries))+`)`)
 		args = append(args, countries...)
 	}
@@ -170,7 +169,7 @@ func read(ctx context.Context, conn db.Querier, in *httpx.Input, current []Conta
 	for _, one := range current {
 		left[one.ID] = true
 	}
-	for _, row := range in.Objects("contacts", "Контакты", math.MaxInt32) {
+	for _, row := range in.Objects("contacts", "Контакты", httpx.MaxItems) {
 		contact := Contact{Name: row.Line("name", "Имя контакта"), Value: row.Text("value", "Контакт", httpx.MaxLine)}
 		if row.Value("id") != nil {
 			contact.ID, _ = httpx.Whole(row.Value("id"))

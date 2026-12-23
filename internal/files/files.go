@@ -2,6 +2,7 @@
 package files
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -26,6 +27,14 @@ const Dir = "files"
 
 // MaxSize is the largest file one may upload.
 const MaxSize = 20 << 20
+
+// maxParts is how many fields of a form may come before the file.
+const maxParts = 10
+
+var (
+	errTooLarge = httpx.Refuse("file", "Файл больше 20 МБ.")
+	errMissing  = httpx.Refuse("file", "Поле «Файл» обязательно.")
+)
 
 // File is an uploaded file as the interface sees it. Path is its name on disk.
 type File struct {
@@ -53,17 +62,15 @@ func OpenStore(dataDir string) (*Store, error) {
 
 // Receive writes the "file" of a form to disk. Whoever fails to record it removes it again.
 func (s *Store) Receive(w http.ResponseWriter, r *http.Request) (*File, error) {
-	tooLarge := httpx.Refuse("file", "Файл больше 20 МБ.")
-	missing := httpx.Refuse("file", "Поле «Файл» обязательно.")
 	r.Body = http.MaxBytesReader(w, r.Body, MaxSize+1<<20)
 	form, err := r.MultipartReader()
 	if err != nil {
-		return nil, missing
+		return nil, errMissing
 	}
-	for {
+	for range maxParts {
 		part, err := form.NextPart()
 		if err != nil {
-			return nil, missing
+			return nil, cmp.Or(cutOff(err), errMissing)
 		}
 		if part.FormName() != "file" || part.FileName() == "" {
 			continue
@@ -71,17 +78,27 @@ func (s *Store) Receive(w http.ResponseWriter, r *http.Request) (*File, error) {
 		file := &File{Name: shortName(part.FileName()), Path: rand.Text()}
 		if file.Size, err = s.write(file.Path, io.LimitReader(part, MaxSize+1)); err != nil {
 			s.Remove(file.Path)
-			var limit *http.MaxBytesError
-			if errors.As(err, &limit) {
-				return nil, tooLarge
-			}
-			return nil, fmt.Errorf("receive a file: %w", err)
+			return nil, cmp.Or(cutOff(err), fmt.Errorf("receive a file: %w", err))
 		}
 		if file.Size > MaxSize {
 			s.Remove(file.Path)
-			return nil, tooLarge
+			return nil, errTooLarge
 		}
 		return file, nil
+	}
+	return nil, errMissing
+}
+
+// cutOff explains why a form ended too early, or returns nil after any other failure.
+func cutOff(err error) error {
+	var limit *http.MaxBytesError
+	switch {
+	case errors.As(err, &limit):
+		return errTooLarge
+	case errors.Is(err, os.ErrDeadlineExceeded), errors.Is(err, io.ErrUnexpectedEOF):
+		return httpx.Unread(err)
+	default:
+		return nil
 	}
 }
 

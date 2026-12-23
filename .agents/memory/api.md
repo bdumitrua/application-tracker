@@ -4,7 +4,8 @@ Shared by the backend and the frontend; change only together. All JSON.
 Success bodies are wrapped in `data`, except 204. Errors: `{message, errors?:
 {field: [msg]}}`, 422 for validation and business rules, 404 for a missing
 record or one of another account, 401 «Войдите в аккаунт», 403 for a write
-from another origin, 429 for the sign-in limit. Messages in Russian.
+from another origin. Limits (AUTH-17..AUTH-21) answer any route with 408, 413,
+429 or 503 and only a `message`. Messages in Russian.
 
 Auth (`features/auth.md`): an httpOnly SameSite=Lax session cookie. No CSRF
 token: a write whose `Origin` (or `Sec-Fetch-Site`) is another site gets 403.
@@ -149,7 +150,7 @@ value; `usage_count` counts applications whose value is or contains the option.
 | DELETE | /action-files/{id} | — | 204 |
 | GET | /settings | | `Settings` |
 | PUT | /settings | Settings without `telegram_configured`, every key optional; `telegram_chat_id` null or empty clears it | `Settings` |
-| POST | /notifications/test | | 204; 422 on `telegram` when not configured or Telegram fails |
+| POST | /notifications/test | | 204; 422 on `telegram` when not configured or Telegram fails; 429 after 5 a minute |
 
 ApplicationInput: `company_id`* (existing, non-deleted company), `contact_ids`
 (int[]; each must be a contact of that company, else 422 on `contact_ids`),

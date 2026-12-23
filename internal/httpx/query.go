@@ -2,7 +2,6 @@ package httpx
 
 import (
 	"fmt"
-	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -38,7 +37,7 @@ func Query(r *http.Request) *Input {
 // Enums reads an array of allowed values.
 func Enums[T ~string](in *Input, field, label string, allowed []T) []T {
 	var found []T
-	for i, item := range in.List(field, label, math.MaxInt32) {
+	for i, item := range in.List(field, label, MaxItems) {
 		text, ok := item.(string)
 		if !ok || !slices.Contains(allowed, T(text)) {
 			in.Failf(fmt.Sprintf("%s.%d", field, i), "Недопустимое значение поля «%s».", label)

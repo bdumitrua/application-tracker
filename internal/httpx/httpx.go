@@ -2,16 +2,25 @@
 package httpx
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"strconv"
 )
 
-// maxBody bounds a JSON body; the longest texts are 16000 characters each.
-const maxBody = 4 << 20
+// What one request may hold however short its parts are: a value takes hundreds of bytes in memory and two in the body.
+// The size of the body itself is limited by its route.
+const (
+	maxValues = 10_000
+	maxDepth  = 10
+	// maxErrors bounds the messages of one answer.
+	maxErrors = 100
+)
 
 // Error is a refusal the user sees: a status and a message in Russian, bound to a field when Field is set.
 type Error struct {
@@ -22,8 +31,17 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Message }
 
-// ErrNotFound answers for a missing record and for one of another account alike.
-var ErrNotFound = &Error{Status: http.StatusNotFound, Message: "Запись не найдена"}
+// The refusals that say nothing about the content of a request.
+var (
+	// ErrNotFound answers for a missing record and for one of another account alike.
+	ErrNotFound    = &Error{Status: http.StatusNotFound, Message: "Запись не найдена"}
+	ErrTooFrequent = &Error{Status: http.StatusTooManyRequests, Message: "Слишком много запросов, попробуйте через минуту"}
+	ErrBusy        = &Error{Status: http.StatusServiceUnavailable, Message: "Сервер занят, попробуйте ещё раз"}
+
+	errTooLarge   = &Error{Status: http.StatusRequestEntityTooLarge, Message: "Слишком большой запрос"}
+	errUnfinished = &Error{Status: http.StatusRequestTimeout, Message: "Запрос не дошёл целиком, попробуйте ещё раз"}
+	errNotJSON    = &Error{Status: http.StatusBadRequest, Message: "Запрос должен быть в формате JSON"}
+)
 
 // Refuse returns a 422 for a business rule, shown at field.
 func Refuse(field, message string) error {
@@ -33,12 +51,16 @@ func Refuse(field, message string) error {
 // Invalid is a 422 with the messages of every wrong field.
 type Invalid struct {
 	first  string
+	count  int
 	Fields map[string][]string
 }
 
 func (e *Invalid) Error() string { return e.first }
 
 func (e *Invalid) add(field, message string) {
+	if e.count++; e.count > maxErrors {
+		return
+	}
 	if e.Fields == nil {
 		e.Fields = map[string][]string{}
 		e.first = message
@@ -127,18 +149,59 @@ func ID(r *http.Request, name string) (int64, error) {
 }
 
 // Body reads a JSON object from the request.
-func Body(w http.ResponseWriter, r *http.Request) (*Input, error) {
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+func Body(_ http.ResponseWriter, r *http.Request) (*Input, error) {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return nil, Unread(err)
+	}
+	if !isSane(body) {
+		return nil, errTooLarge
+	}
+	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.UseNumber()
 	var values map[string]any
 	if err := decoder.Decode(&values); err != nil && !errors.Is(err, io.EOF) {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			return nil, &Error{Status: http.StatusRequestEntityTooLarge, Message: "Слишком большой запрос"}
-		}
-		return nil, &Error{Status: http.StatusBadRequest, Message: "Запрос должен быть в формате JSON"}
+		return nil, errNotJSON
 	}
 	return NewInput(values), nil
+}
+
+// Unread explains why a body could not be read: it is over the limit of its route, or did not arrive in time or at all.
+func Unread(err error) error {
+	var tooLarge *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooLarge):
+		return errTooLarge
+	case errors.Is(err, os.ErrDeadlineExceeded), errors.Is(err, io.ErrUnexpectedEOF):
+		return errUnfinished
+	default:
+		return fmt.Errorf("read a body: %w", err)
+	}
+}
+
+// isSane counts the values of a JSON text and how deep they are before anything is made of them.
+func isSane(body []byte) bool {
+	values, depth, isText := 0, 0, false
+	for i := 0; i < len(body); i++ {
+		switch char := body[i]; {
+		case isText && char == '\\':
+			i++
+		case char == '"':
+			isText = !isText
+		case isText:
+		case char == '{', char == '[':
+			values++
+			depth++
+		case char == '}', char == ']':
+			depth--
+		case char == ',':
+			values++
+		}
+		if values > maxValues || depth > maxDepth {
+			return false
+		}
+	}
+	return true
 }
 
 // OptionalID reads the id in the address of an update, or 0 for a new record.

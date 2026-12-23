@@ -3,7 +3,6 @@ package httpx
 import (
 	"encoding/json"
 	"fmt"
-	"math"
 	"net/url"
 	"slices"
 	"strconv"
@@ -20,6 +19,9 @@ const (
 	MaxURL  = 2048
 	MaxText = 16000
 )
+
+// MaxItems is the length of a list that has no smaller limit of its own.
+const MaxItems = 1000
 
 // Input reads the fields of a JSON object and collects what is wrong with them. Strings are trimmed, and an empty
 // one is the same as null. A wrong field reads as missing, so a caller checks Err before it uses the values.
@@ -264,15 +266,15 @@ func (in *Input) List(field, label string, limit int) []any {
 
 // IDs reads an array of record ids without repeats, in the order sent.
 func (in *Input) IDs(field, label string) []int64 {
-	ids := []int64{}
-	for i, item := range in.List(field, label, math.MaxInt32) {
+	ids, known := []int64{}, map[int64]bool{}
+	for i, item := range in.List(field, label, MaxItems) {
 		id, ok := Whole(item)
 		if !ok || id <= 0 {
 			in.Failf(fmt.Sprintf("%s.%d", field, i), "Поле «%s» должно быть целым числом.", label)
 			continue
 		}
-		if !slices.Contains(ids, id) {
-			ids = append(ids, id)
+		if !known[id] {
+			ids, known[id] = append(ids, id), true
 		}
 	}
 	return ids

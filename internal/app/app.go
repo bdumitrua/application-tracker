@@ -26,6 +26,7 @@ import (
 	"github.com/bdumitrua/application-tracker-go/internal/dictionary"
 	"github.com/bdumitrua/application-tracker-go/internal/files"
 	"github.com/bdumitrua/application-tracker-go/internal/httpx"
+	"github.com/bdumitrua/application-tracker-go/internal/limit"
 	"github.com/bdumitrua/application-tracker-go/internal/mailing"
 	"github.com/bdumitrua/application-tracker-go/internal/resume"
 	"github.com/bdumitrua/application-tracker-go/internal/settings"
@@ -58,6 +59,8 @@ type Config struct {
 	Random mailing.Random
 	// PasswordCost replaces the bcrypt cost, for tests.
 	PasswordCost int
+	// BodyTime replaces limit.BodyTime, for tests.
+	BodyTime time.Duration
 }
 
 // App is a running instance.
@@ -73,6 +76,9 @@ type App struct {
 	mux     *http.ServeMux
 	guarded []string
 	opened  []string
+
+	requests *limit.Counter
+	atOnce   *limit.Gate
 }
 
 // New builds an instance over an open database.
@@ -82,6 +88,9 @@ func New(config Config, conn *sql.DB) (*App, error) {
 	}
 	if config.PasswordCost == 0 {
 		config.PasswordCost = passwordCost
+	}
+	if config.BodyTime == 0 {
+		config.BodyTime = limit.BodyTime
 	}
 	if config.Random == nil {
 		config.Random = randomBelow
@@ -99,8 +108,12 @@ func New(config Config, conn *sql.DB) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &App{Accounts: accounts, config: config, conn: conn, files: store, mux: http.NewServeMux()}
-	a.auth = &account.HTTP{Accounts: accounts, Secure: public.Scheme == "https", ClientIP: a.clientIP}
+	a := &App{
+		Accounts: accounts, config: config, conn: conn, files: store, mux: http.NewServeMux(),
+		requests: limit.NewCounter(config.Now, limit.RequestsPerMinute, time.Minute),
+		atOnce:   limit.NewGate(limit.RequestsAtOnce, limit.Patience),
+	}
+	a.auth = &account.HTTP{Accounts: accounts, Secure: public.Scheme == "https", Client: a.clientOf}
 	a.routes()
 	return a, nil
 }
@@ -124,10 +137,10 @@ func (a *App) routes() {
 	a.actions.Routes(a.handle)
 	a.Mailings = mailing.New(a.conn, a.config.Now, a.files, a.config.Telegram, a.config.Notifier, a.config.Random)
 	a.Mailings.Routes(a.handle)
-	settings.New(a.conn, a.config.Notifier, a.actions.SettingsChanged, a.Mailings.SettingsChanged).Routes(a.handle)
+	settings.New(a.conn, a.config.Now, a.config.Notifier, a.actions.SettingsChanged, a.Mailings.SettingsChanged).Routes(a.handle)
 
 	a.mux.Handle("/", webui.New(a.config.UI))
-	a.mux.Handle("/api/", httpx.Handler(func(http.ResponseWriter, *http.Request) error { return httpx.ErrNotFound }))
+	a.mux.Handle("/api/", bounded("", httpx.Handler(func(http.ResponseWriter, *http.Request) error { return httpx.ErrNotFound })))
 }
 
 // randomBelow returns a random number from 0 up to limit, limit excluded.
@@ -149,7 +162,7 @@ func (a *App) Open() []string { return slices.Clone(a.opened) }
 // handle mounts an API route for signed-in accounts.
 func (a *App) handle(pattern string, handler httpx.Handler) {
 	a.guarded = append(a.guarded, pattern)
-	a.mount(pattern, a.auth.Guard(handler))
+	a.mount(pattern, a.auth.Guard(a.limited(handler)))
 }
 
 // open mounts an API route anyone may call.
@@ -160,7 +173,7 @@ func (a *App) open(pattern string, handler httpx.Handler) {
 
 func (a *App) mount(pattern string, handler http.Handler) {
 	method, path, _ := strings.Cut(pattern, " ")
-	a.mux.Handle(method+" /api"+path, handler)
+	a.mux.Handle(method+" /api"+path, bounded(pattern, handler))
 }
 
 // Run does the background work of the instance until ctx ends.
@@ -213,11 +226,16 @@ func (a *App) Handler() http.Handler {
 	guard.SetDenyHandler(httpx.Handler(func(http.ResponseWriter, *http.Request) error {
 		return &httpx.Error{Status: http.StatusForbidden, Message: "Запрос с другого сайта отклонён"}
 	}))
-	return guard.Handler(a.mux)
+	handler := guard.Handler(a.mux)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// First of all: what no route reads has to arrive too, before the connection takes the next request
+		expectBody(w, r, a.config.BodyTime)
+		handler.ServeHTTP(w, r)
+	})
 }
 
-// clientIP is the address of the browser: the peer itself, or the last address a trusted proxy added.
-func (a *App) clientIP(r *http.Request) string {
+// clientOf names the browser for the limits by its address: the peer itself, or the last address a trusted proxy added.
+func (a *App) clientOf(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
@@ -231,9 +249,9 @@ func (a *App) clientIP(r *http.Request) string {
 			continue
 		}
 		forwarded := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
-		if client, err := netip.ParseAddr(strings.TrimSpace(forwarded[len(forwarded)-1])); err == nil {
-			return client.Unmap().String()
+		if address, err := netip.ParseAddr(strings.TrimSpace(forwarded[len(forwarded)-1])); err == nil {
+			return client(address)
 		}
 	}
-	return peer.Unmap().String()
+	return client(peer)
 }

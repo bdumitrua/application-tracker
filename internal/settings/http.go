@@ -8,12 +8,14 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/bdumitrua/application-tracker-go/internal/account"
 	"github.com/bdumitrua/application-tracker-go/internal/db"
 	"github.com/bdumitrua/application-tracker-go/internal/dictionary"
 	"github.com/bdumitrua/application-tracker-go/internal/httpx"
+	"github.com/bdumitrua/application-tracker-go/internal/limit"
 )
 
 // The limits of the reminders of one action.
@@ -40,11 +42,15 @@ type Service struct {
 	// notifier is nil in an instance without a bot.
 	notifier Notifier
 	changes  []Change
+	tests    *limit.Counter
 }
 
 // New returns the service; notifier is nil without a bot.
-func New(conn *sql.DB, notifier Notifier, changes ...Change) *Service {
-	return &Service{conn: conn, notifier: notifier, changes: changes}
+func New(conn *sql.DB, now func() time.Time, notifier Notifier, changes ...Change) *Service {
+	return &Service{
+		conn: conn, notifier: notifier, changes: changes,
+		tests: limit.NewCounter(now, limit.TestMessagesPerMinute, time.Minute),
+	}
 }
 
 // Routes mounts the API of settings.
@@ -196,6 +202,10 @@ func (s *Service) test(w http.ResponseWriter, r *http.Request) error {
 	}
 	if loaded.TelegramChatID == nil {
 		return httpx.Refuse("telegram", "Сначала сохраните Chat ID.")
+	}
+	// The bot is one for all accounts, and an account may name a chat that is not its own
+	if !s.tests.Take(strconv.FormatInt(account.Current(r.Context()).ID, 10)) {
+		return account.ErrTooMany
 	}
 	if err := s.notifier.Send(r.Context(), *loaded.TelegramChatID, testMessage); err != nil {
 		slog.WarnContext(r.Context(), "test notification failed", "error", err)

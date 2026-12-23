@@ -14,12 +14,14 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/bdumitrua/application-tracker-go/internal/db"
+	"github.com/bdumitrua/application-tracker-go/internal/limit"
 )
 
 const (
 	minPassword = 8  // characters
 	maxPassword = 72 // bytes, what bcrypt reads
 	maxEmail    = 254
+	maxFailures = 5 // sign-ins of an email from one client within a minute (AUTH-3)
 )
 
 // Refusal is a reason a command was not carried out, in the words shown to the person.
@@ -44,10 +46,13 @@ type User struct {
 
 // Service keeps accounts and their sessions.
 type Service struct {
-	conn     *sql.DB
-	now      func() time.Time
-	cost     int
-	failures *limiter
+	conn *sql.DB
+	now  func() time.Time
+	cost int
+	// failures counts the failed sign-ins of an email and a client, signIns every one of a client.
+	failures, signIns *limit.Counter
+	// checks lets a few passwords be checked at once.
+	checks *limit.Gate
 	// decoy is compared with when the email is unknown, so both answers take the same time.
 	decoy []byte
 }
@@ -58,7 +63,12 @@ func New(conn *sql.DB, now func() time.Time, cost int) (*Service, error) {
 	if err != nil {
 		return nil, fmt.Errorf("prepare the password check: %w", err)
 	}
-	return &Service{conn: conn, now: now, cost: cost, failures: newLimiter(now), decoy: decoy}, nil
+	return &Service{
+		conn: conn, now: now, cost: cost, decoy: decoy,
+		failures: limit.NewCounter(now, maxFailures, time.Minute),
+		signIns:  limit.NewCounter(now, limit.SignInsPerMinute, time.Minute),
+		checks:   limit.NewGate(limit.PasswordsAtOnce, limit.Patience),
+	}, nil
 }
 
 // Create adds an account with the default stages and sources; settings read as their defaults until changed.

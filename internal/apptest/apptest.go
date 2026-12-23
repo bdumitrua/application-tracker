@@ -7,9 +7,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"testing/fstest"
@@ -174,6 +176,29 @@ func (c *Client) Send(t *testing.T, request *http.Request) *Response {
 		c.cookie = cookie
 	}
 	return &Response{Code: recorder.Code, Header: recorder.Header(), Body: recorder.Body.Bytes()}
+}
+
+// Over sends a request to a path under /api of a server at address, with a body when it is not empty, and returns the
+// status: what a connection does is seen only there.
+func (c *Client) Over(t *testing.T, address, method, path, body string) int {
+	t.Helper()
+	request, err := http.NewRequestWithContext(t.Context(), method, address+"/api"+path, strings.NewReader(body))
+	if err != nil {
+		t.Errorf("make a request: %v", err)
+		return 0
+	}
+	request.Header.Set("Content-Type", "application/json")
+	if c.cookie != nil {
+		request.AddCookie(c.cookie)
+	}
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Errorf("%s %s: %v", method, path, err)
+		return 0
+	}
+	_, _ = io.Copy(io.Discard, response.Body)
+	_ = response.Body.Close()
+	return response.StatusCode
 }
 
 // Upload posts a file as a form does.

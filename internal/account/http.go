@@ -22,8 +22,8 @@ type HTTP struct {
 	Accounts *Service
 	// Secure marks the cookie for HTTPS only: set when the instance is opened over HTTPS.
 	Secure bool
-	// ClientIP tells who asks, for the sign-in limit.
-	ClientIP func(r *http.Request) string
+	// Client names who asks by the address, for the sign-in limits.
+	Client func(r *http.Request) string
 }
 
 // Guard lets only a signed-in account through.
@@ -46,6 +46,10 @@ func (h *HTTP) Guard(next httpx.Handler) httpx.Handler {
 
 // SignIn handles POST /login.
 func (h *HTTP) SignIn(w http.ResponseWriter, r *http.Request) error {
+	client := h.Client(r)
+	if !h.Accounts.signIns.Take(client) {
+		return ErrTooMany
+	}
 	in, err := httpx.Body(w, r)
 	if err != nil {
 		return err
@@ -57,7 +61,7 @@ func (h *HTTP) SignIn(w http.ResponseWriter, r *http.Request) error {
 	if err := in.Err(); err != nil {
 		return err
 	}
-	token, user, err := h.Accounts.SignIn(r.Context(), email, password, h.ClientIP(r))
+	token, user, err := h.Accounts.SignIn(r.Context(), email, password, client)
 	if err != nil {
 		return err
 	}
