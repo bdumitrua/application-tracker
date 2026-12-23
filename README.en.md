@@ -98,9 +98,8 @@ the expected behavior of each area, [docs/todo.md](docs/todo.md) the backlog.
 <details>
 <summary>How to release</summary>
 
-Push a tag `vX.Y.Z`: the workflow publishes the image, the binaries and the install script. GitHub creates the package of
-the image private: after the first release make it public in the settings of the package, or the install script cannot
-download it.
+Push a tag `vX.Y.Z`: the workflow publishes the image, the binaries and the install script. In a public repository the
+image is public at once. If the install script cannot download it, make it public in the settings of its package.
 
 </details>
 
