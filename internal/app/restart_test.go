@@ -9,6 +9,19 @@ import (
 	"github.com/bdumitrua/application-tracker-go/internal/apptest"
 )
 
+func TestINST_5_ARestartKeepsPlannedMailings(t *testing.T) {
+	m := newMailer(t)
+	add(t, m.Client, "/mailings", twoChats(nil))
+	m.Restart(t)
+	m.tick(t, time.Hour)
+	m.wantPosts(t, "1 2/0: Привет!")
+	// The second chat waits for its pause, and the first one does not go again
+	m.Restart(t)
+	m.tick(t, 2*time.Minute)
+	m.tick(t, time.Minute)
+	m.wantPosts(t, "1 2/0: Привет!", "1 1/0: Привет!")
+}
+
 func TestINST_5_ARestartKeepsSessionsAndPlannedReminders(t *testing.T) {
 	recorder := &bot{}
 	instance := apptest.New(t, withBot(recorder))

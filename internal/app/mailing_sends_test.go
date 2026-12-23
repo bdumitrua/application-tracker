@@ -288,6 +288,16 @@ func TestMAIL_16_ALateSendIsSkippedAndTheScheduleGoesOn(t *testing.T) {
 	m.wantPosts(t, "1 1/0: Привет!")
 }
 
+func TestMAIL_12_ATimezoneFartherWestDoesNotRepeatTheSendOfToday(t *testing.T) {
+	m := newMailer(t)
+	id := add(t, m.Client, "/mailings", daily(nil))
+	m.tick(t, time.Hour)
+	m.wantPosts(t, "1 1/0: Привет!")
+	// 13:00 comes to New York five hours after the post
+	put(t, m.Client, "/settings", object{"timezone": "America/New_York"}).Want(t, http.StatusOK)
+	want(t, "the next time", show(t, m.Client, mailingPath(id, ""))["next_send_at"], "2026-01-06T18:00:00Z")
+}
+
 func TestMAIL_17_APauseDropsWhatWaitsAndAOneOffMailingFinishes(t *testing.T) {
 	m := newMailer(t)
 	id := add(t, m.Client, "/mailings", daily(object{"schedule": once("2026-01-05", "13:00")}))

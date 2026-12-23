@@ -234,6 +234,38 @@ func TestACT_9_MissedAndPointlessRemindersAreDropped(t *testing.T) {
 	want(t, "messages 11 minutes late", recorder.sent, "[]")
 }
 
+func TestACT_9_RemindersOfHiddenActionsAndWithoutAChatIDAreDropped(t *testing.T) {
+	recorder := &bot{}
+	instance := apptest.New(t, withBot(recorder))
+	client := instance.SignedIn(t, owner)
+	remindAt := func(at string, extra object) {
+		t.Helper()
+		action := object{"date": "2026-01-05", "time": at, "reminders": []object{{"offset_minutes": 0}}}
+		maps.Copy(action, extra)
+		add(t, client, "/actions", interview(action))
+	}
+	run := func() {
+		t.Helper()
+		if err := instance.App.SendReminders(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	remindAt("13:00", nil)
+	instance.Clock.Add(time.Hour)
+	run()
+	// The chat id comes too late for that reminder
+	put(t, client, "/settings", object{"telegram_chat_id": "100"}).Want(t, http.StatusOK)
+	run()
+	want(t, "messages without a chat id", recorder.sent, "[]")
+
+	company := add(t, client, "/companies", object{"name": "Acme"})
+	remindAt("14:00", object{"company_id": company})
+	client.Do(t, http.MethodDelete, fmt.Sprintf("/companies/%d", company), nil).Want(t, http.StatusNoContent)
+	instance.Clock.Add(time.Hour)
+	run()
+	want(t, "messages about an action of a deleted company", recorder.sent, "[]")
+}
+
 func TestACT_10_AFailedReminderIsTriedThreeTimes(t *testing.T) {
 	recorder := &bot{err: errors.New("no network")}
 	instance := apptest.New(t, withBot(recorder))
