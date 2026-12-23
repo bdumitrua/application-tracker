@@ -9,9 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/pressly/goose/v3"
@@ -23,8 +26,15 @@ const FileName = "tracker.db"
 
 const timeLayout = "2006-01-02T15:04:05Z"
 
+// errNewer keeps an older program from the tables it does not know.
+var errNewer = errors.New("данные созданы более новой версией трекера: обновите программу или восстановите копию этой версии")
+
+// lockWait is how long a write waits for another one. The longest are a rebuild of the search index and a rename that
+// updates thousands of records.
+const lockWait = 30 * time.Second
+
 //go:embed migrations/*.sql
-var migrations embed.FS
+var scripts embed.FS
 
 func init() {
 	// SQLite lowercases only ASCII, so Cyrillic names are sorted and compared through this function.
@@ -50,35 +60,90 @@ func Open(ctx context.Context, dir string) (*sql.DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve the database path: %w", err)
 	}
-	// Transactions take the write lock at once: a read followed by a write never works on stale rows.
+	// SQLite gives its other files the mode of this one, and the folder may be open to other users of the machine
+	if file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600); err == nil {
+		_ = file.Close()
+	} else if !errors.Is(err, fs.ErrExist) {
+		return nil, fmt.Errorf("create the database: %w", err)
+	}
+	// Transactions take the write lock at once: a read followed by a write never works on stale rows. FULL: after a power
+	// cut a post that went out must not look as if it did not.
 	query := url.Values{
 		"_txlock": {"immediate"},
-		"_pragma": {"busy_timeout(5000)", "foreign_keys(1)", "journal_mode(WAL)", "synchronous(NORMAL)"},
+		"_pragma": {
+			fmt.Sprintf("busy_timeout(%d)", lockWait.Milliseconds()), "foreign_keys(1)", "journal_mode(WAL)", "synchronous(FULL)",
+		},
 	}
 	dsn := url.URL{Scheme: "file", Path: path, RawQuery: query.Encode()}
 	conn, err := sql.Open("sqlite", dsn.String())
 	if err != nil {
 		return nil, fmt.Errorf("open the database: %w", err)
 	}
-	if err := migrate(ctx, conn); err != nil {
+	if err := migrate(ctx, conn, filepath.Dir(path)); err != nil {
 		return nil, errors.Join(err, conn.Close())
 	}
 	return conn, nil
 }
 
-func migrate(ctx context.Context, conn *sql.DB) error {
-	files, err := fs.Sub(migrations, "migrations")
+// migrate applies the missing migrations. A command may start while the server does, so one process waits for the other.
+func migrate(ctx context.Context, conn *sql.DB, dir string) error {
+	unlock, err := lock(ctx, dir)
 	if err != nil {
-		return fmt.Errorf("read the migrations: %w", err)
+		return err
 	}
-	provider, err := goose.NewProvider(goose.DialectSQLite3, conn, files)
+	defer unlock()
+	provider, err := migrations(conn)
 	if err != nil {
-		return fmt.Errorf("prepare the migrations: %w", err)
+		return err
+	}
+	current, known, err := provider.GetVersions(ctx)
+	if err != nil {
+		return fmt.Errorf("read the version of the database: %w", err)
+	}
+	if current > known {
+		return errNewer
 	}
 	if _, err := provider.Up(ctx); err != nil {
 		return fmt.Errorf("migrate the database: %w", err)
 	}
 	return nil
+}
+
+func migrations(conn *sql.DB) (*goose.Provider, error) {
+	files, err := fs.Sub(scripts, "migrations")
+	if err != nil {
+		return nil, fmt.Errorf("read the migrations: %w", err)
+	}
+	provider, err := goose.NewProvider(goose.DialectSQLite3, conn, files)
+	if err != nil {
+		return nil, fmt.Errorf("prepare the migrations: %w", err)
+	}
+	return provider, nil
+}
+
+// lock holds the data folder for this process. The lock is on the folder itself: closing another handle of the database
+// file would drop the locks of SQLite.
+func lock(ctx context.Context, dir string) (unlock func(), err error) {
+	folder, err := os.Open(dir)
+	if err != nil {
+		return nil, fmt.Errorf("open the data folder: %w", err)
+	}
+	for {
+		err := syscall.Flock(int(folder.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			// Closing the folder releases the lock
+			return func() { _ = folder.Close() }, nil
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EINTR) {
+			slog.WarnContext(ctx, "the file system of the data folder has no locks", "error", err)
+			return func() { _ = folder.Close() }, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, errors.Join(ctx.Err(), folder.Close())
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
 }
 
 // InTx runs work in one transaction: everything it wrote is kept, or nothing when it fails.

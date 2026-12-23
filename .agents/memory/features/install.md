@@ -9,6 +9,7 @@ INST-3 no Docker, a busy port, a malformed email → a clear message, no half-ma
 INST-4 `tracker serve --data <dir>` without Docker → the whole app from one file and one data folder
 INST-5 restart → data, sessions and planned sends survive; missed ones follow MAIL-16 and are never sent later
 INST-6 [manual] domain mode → Caddy gets a certificate and passes the client address on; a release holds the script, the image and the binaries
+INST-7 a command started together with the server on one folder → both work, the migrations run once; data of a newer version → «данные созданы более новой версией трекера…», nothing changes
 
 ## Why
 2026-12-23 the script is modeled on the installer of another project of the owner, under MIT here (owner)
