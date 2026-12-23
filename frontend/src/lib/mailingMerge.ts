@@ -75,8 +75,8 @@ function mergeChats(
   const mergeChat = (chat: MailingChatInput): MailingChatInput[] => {
     const index = base.findIndex((entry) => isSameChat(entry, chat));
     const before = base[index];
+    const twin = addedElsewhere.find((entry) => isSamePlace(entry, chat));
     if (!before) {
-      const twin = addedElsewhere.find((entry) => isSamePlace(entry, chat));
       if (!twin) return [chat];
       // added here too: what was set in the new row since counts as changed
       const added = {
@@ -89,6 +89,8 @@ function mergeChats(
     }
     const answer = answers[index];
     if (answer) return [mergeFields(chat, before, answer, normalizeChat)];
+    // removed elsewhere and added there again
+    if (twin) return [mergeFields(chat, before, twin, normalizeChat)];
     // removed elsewhere: only a chat changed here stays, to be added anew
     return isSame(normalizeChat(chat), normalizeChat(before))
       ? []

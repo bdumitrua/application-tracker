@@ -193,6 +193,20 @@ describe("mergeMailing with a mailing changed elsewhere", () => {
     ]);
   });
 
+  it("MAIL-10 an edited chat that was removed and added again elsewhere stays one", () => {
+    const edited = {
+      ...base,
+      chats: base.chats.map((one) => ({ ...one, delete_previous: true })),
+    };
+    const again = base.chats.map((one) => ({
+      ...one,
+      id: 100 + (one.id ?? 0),
+    }));
+    expect(mergeMailing(edited, base, { ...base, chats: again }).chats).toEqual(
+      again.map((one) => ({ ...one, delete_previous: true })),
+    );
+  });
+
   it("MAIL-10 a chat added both here and elsewhere stays one", () => {
     const edited = {
       ...base,

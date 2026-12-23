@@ -25,6 +25,8 @@ let nextKey = 1;
  */
 export function useTaskFiles(actionId: number | null, saved: ActionFile[]) {
   const [pending, setPending] = useState<PendingFile[]>([]);
+  /** files on their way, the ones that wait for their turn too */
+  const [uploading, setUploading] = useState(0);
   const upload = useUploadActionFile();
   const remove = useDeleteActionFile(actionId ?? 0);
 
@@ -43,6 +45,14 @@ export function useTaskFiles(actionId: number | null, saved: ActionFile[]) {
     })),
   ];
 
+  const send = (id: number, file: File, reason: (error: unknown) => string) => {
+    setUploading((count) => count + 1);
+    // mutate() would report only the last of several calls
+    return inTurn(() => upload.mutateAsync({ actionId: id, file }))
+      .catch((error: unknown) => toast.error(reason(error)))
+      .finally(() => setUploading((count) => count - 1));
+  };
+
   /** Several picked at once count against the limit one after another */
   const add = (picked: File[]) => {
     let attached = rows.length;
@@ -57,10 +67,7 @@ export function useTaskFiles(actionId: number | null, saved: ActionFile[]) {
         setPending((list) => [...list, { key: `pending-${nextKey++}`, file }]);
         continue;
       }
-      // mutate() would report only the last of several calls
-      void inTurn(() => upload.mutateAsync({ actionId, file })).catch(
-        (error: unknown) => toast.error(errorMessage(error)),
-      );
+      void send(actionId, file, errorMessage);
     }
   };
 
@@ -78,11 +85,11 @@ export function useTaskFiles(actionId: number | null, saved: ActionFile[]) {
   /** One by one: a failed file is reported and the rest still go */
   const uploadPending = async (createdId: number) => {
     for (const { file } of pending) {
-      await upload
-        .mutateAsync({ actionId: createdId, file })
-        .catch((error: unknown) =>
-          toast.error(`«${file.name}» не загрузился: ${errorMessage(error)}`),
-        );
+      await send(
+        createdId,
+        file,
+        (error) => `«${file.name}» не загрузился: ${errorMessage(error)}`,
+      );
     }
     setPending([]);
   };
@@ -93,7 +100,7 @@ export function useTaskFiles(actionId: number | null, saved: ActionFile[]) {
     remove: removeRow,
     uploadPending,
     hasPending: pending.length > 0,
-    isBusy: upload.isPending || remove.isPending,
+    isBusy: uploading > 0 || remove.isPending,
   };
 }
 
