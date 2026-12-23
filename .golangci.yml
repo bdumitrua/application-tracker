@@ -27,9 +27,9 @@ linters:
         # domain:
         #   files: ["**/internal/domain/**"]
         #   deny:
-        #     - pkg: github.com/bdumitrua/application-tracker-go/internal/transport
+        #     - pkg: github.com/bdumitrua/application-tracker/internal/transport
         #       desc: the domain knows nothing about HTTP
-        #     - pkg: github.com/bdumitrua/application-tracker-go/internal/storage
+        #     - pkg: github.com/bdumitrua/application-tracker/internal/storage
         #       desc: the domain talks to storage through its own interfaces
   exclusions:
     presets:
@@ -47,4 +47,4 @@ formatters:
   settings:
     goimports:
       local-prefixes:
-        - github.com/bdumitrua/application-tracker-go
+        - github.com/bdumitrua/application-tracker

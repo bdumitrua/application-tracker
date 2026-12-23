@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bdumitrua/application-tracker-go/internal/app"
-	"github.com/bdumitrua/application-tracker-go/internal/apptest"
-	"github.com/bdumitrua/application-tracker-go/internal/telegram"
+	"github.com/bdumitrua/application-tracker/internal/app"
+	"github.com/bdumitrua/application-tracker/internal/apptest"
+	"github.com/bdumitrua/application-tracker/internal/telegram"
 )
 
 // bot records what is sent instead of sending it.

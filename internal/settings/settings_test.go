@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bdumitrua/application-tracker-go/internal/settings"
+	"github.com/bdumitrua/application-tracker/internal/settings"
 )
 
 func TestACT_7_ASkippedTimeMovesForward(t *testing.T) {

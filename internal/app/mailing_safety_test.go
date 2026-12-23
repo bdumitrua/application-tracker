@@ -13,9 +13,9 @@ import (
 	"time"
 	"unicode/utf16"
 
-	"github.com/bdumitrua/application-tracker-go/internal/apptest"
-	"github.com/bdumitrua/application-tracker-go/internal/mailing"
-	"github.com/bdumitrua/application-tracker-go/internal/settings"
+	"github.com/bdumitrua/application-tracker/internal/apptest"
+	"github.com/bdumitrua/application-tracker/internal/mailing"
+	"github.com/bdumitrua/application-tracker/internal/settings"
 )
 
 const (

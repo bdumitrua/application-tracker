@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"regexp"
 
-	"github.com/bdumitrua/application-tracker-go/internal/account"
-	"github.com/bdumitrua/application-tracker-go/internal/company"
-	"github.com/bdumitrua/application-tracker-go/internal/db"
-	"github.com/bdumitrua/application-tracker-go/internal/dictionary"
-	"github.com/bdumitrua/application-tracker-go/internal/httpx"
+	"github.com/bdumitrua/application-tracker/internal/account"
+	"github.com/bdumitrua/application-tracker/internal/company"
+	"github.com/bdumitrua/application-tracker/internal/db"
+	"github.com/bdumitrua/application-tracker/internal/dictionary"
+	"github.com/bdumitrua/application-tracker/internal/httpx"
 )
 
 const hhSource = "hh.ru"

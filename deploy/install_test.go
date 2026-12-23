@@ -173,7 +173,7 @@ func TestINST_1_InstallsAtAPrivateAddress(t *testing.T) {
 	if count := strings.Count(out, password); count != 1 {
 		t.Errorf("the password is printed %d times", count)
 	}
-	contains(t, m.file("compose.yaml"), "image: ghcr.io/bdumitrua/application-tracker-go:1.0.0\n",
+	contains(t, m.file("compose.yaml"), "image: ghcr.io/bdumitrua/application-tracker:1.0.0\n",
 		`ports: ["192.168.1.10:8090:8080"]`, "TRACKER_PUBLIC_URL: http://192.168.1.10:8090\n", "./data:/data")
 	contains(t, m.calls(), "user create --generate you@example.com")
 	for name, mode := range map[string]os.FileMode{"tracker.env": 0o600, "data": 0o700, "tracker": 0o755} {
@@ -235,7 +235,7 @@ func TestINST_2_UpgradesAnInstalledTracker(t *testing.T) {
 	if !ok {
 		t.Fatal(out)
 	}
-	contains(t, out, "application-tracker-go:1.0.0", "application-tracker-go:1.1.0", "Трекер работает")
+	contains(t, out, "application-tracker:1.0.0", "application-tracker:1.1.0", "Трекер работает")
 	if want := strings.Replace(before, ":1.0.0\n", ":1.1.0\n", 1); m.file("compose.yaml") != want {
 		t.Errorf("compose.yaml changed beyond the image:\n%s", m.file("compose.yaml"))
 	}
@@ -402,7 +402,7 @@ func TestINST_2_AnUpgradeKeepsTheOwnersServices(t *testing.T) {
 	if out, ok := m.run("", ""); !ok {
 		t.Fatal(out)
 	}
-	contains(t, m.file("compose.yaml"), "    image: example.com/backup:3\n", "    image: ghcr.io/bdumitrua/application-tracker-go:1.1.0\n")
+	contains(t, m.file("compose.yaml"), "    image: example.com/backup:3\n", "    image: ghcr.io/bdumitrua/application-tracker:1.1.0\n")
 
 	m.set("other-install", "/srv/tracker\n")
 	out, ok := m.run("", "")

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bdumitrua/application-tracker-go/internal/mailing"
+	"github.com/bdumitrua/application-tracker/internal/mailing"
 )
 
 // marks prints entities as "type offset+length attribute".

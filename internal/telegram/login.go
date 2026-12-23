@@ -10,7 +10,7 @@ import (
 	"github.com/gotd/td/telegram/auth"
 	"github.com/gotd/td/tg"
 
-	"github.com/bdumitrua/application-tracker-go/internal/mailing"
+	"github.com/bdumitrua/application-tracker/internal/mailing"
 )
 
 // connectTimeout is how long Telegram may take to answer at all; the person then types without a limit.

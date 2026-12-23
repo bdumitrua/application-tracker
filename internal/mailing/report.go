@@ -9,7 +9,7 @@ import (
 	"time"
 	"unicode/utf16"
 
-	"github.com/bdumitrua/application-tracker-go/internal/db"
+	"github.com/bdumitrua/application-tracker/internal/db"
 )
 
 const (

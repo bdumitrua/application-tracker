@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bdumitrua/application-tracker-go/internal/db"
+	"github.com/bdumitrua/application-tracker/internal/db"
 )
 
 func open(t *testing.T, dir string) *db.DB {

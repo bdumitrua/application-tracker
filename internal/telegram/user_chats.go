@@ -11,7 +11,7 @@ import (
 	"github.com/gotd/td/constant"
 	"github.com/gotd/td/tg"
 
-	"github.com/bdumitrua/application-tracker-go/internal/mailing"
+	"github.com/bdumitrua/application-tracker/internal/mailing"
 )
 
 const pageSize = 100

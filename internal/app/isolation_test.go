@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bdumitrua/application-tracker-go/internal/apptest"
+	"github.com/bdumitrua/application-tracker/internal/apptest"
 )
 
 // fill gives an account one record of every kind; each has id 1 in a new instance. The order matters: the deleted

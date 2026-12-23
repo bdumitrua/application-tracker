@@ -12,10 +12,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/bdumitrua/application-tracker-go/internal/account"
-	"github.com/bdumitrua/application-tracker-go/internal/search"
-	"github.com/bdumitrua/application-tracker-go/internal/telegram"
-	"github.com/bdumitrua/application-tracker-go/internal/version"
+	"github.com/bdumitrua/application-tracker/internal/account"
+	"github.com/bdumitrua/application-tracker/internal/search"
+	"github.com/bdumitrua/application-tracker/internal/telegram"
+	"github.com/bdumitrua/application-tracker/internal/version"
 )
 
 // stopTimeout is how long running requests may finish after a stop signal; Docker kills a container after 10 s.

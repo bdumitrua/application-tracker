@@ -7,7 +7,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/bdumitrua/application-tracker-go/internal/cli"
+	"github.com/bdumitrua/application-tracker/internal/cli"
 )
 
 func main() {

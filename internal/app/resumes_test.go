@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/bdumitrua/application-tracker-go/internal/apptest"
-	"github.com/bdumitrua/application-tracker-go/internal/files"
+	"github.com/bdumitrua/application-tracker/internal/apptest"
+	"github.com/bdumitrua/application-tracker/internal/files"
 )
 
 func resumes(t *testing.T, client *apptest.Client) []any {

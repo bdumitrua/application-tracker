@@ -17,12 +17,12 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/bdumitrua/application-tracker-go/frontend"
-	"github.com/bdumitrua/application-tracker-go/internal/app"
-	"github.com/bdumitrua/application-tracker-go/internal/db"
-	"github.com/bdumitrua/application-tracker-go/internal/mailing"
-	"github.com/bdumitrua/application-tracker-go/internal/settings"
-	"github.com/bdumitrua/application-tracker-go/internal/telegram"
+	"github.com/bdumitrua/application-tracker/frontend"
+	"github.com/bdumitrua/application-tracker/internal/app"
+	"github.com/bdumitrua/application-tracker/internal/db"
+	"github.com/bdumitrua/application-tracker/internal/mailing"
+	"github.com/bdumitrua/application-tracker/internal/settings"
+	"github.com/bdumitrua/application-tracker/internal/telegram"
 )
 
 const usage = `Трекер откликов.

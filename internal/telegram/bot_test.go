@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bdumitrua/application-tracker-go/internal/settings"
-	"github.com/bdumitrua/application-tracker-go/internal/telegram"
+	"github.com/bdumitrua/application-tracker/internal/settings"
+	"github.com/bdumitrua/application-tracker/internal/telegram"
 )
 
 func TestBotSendsATextToAChat(t *testing.T) {

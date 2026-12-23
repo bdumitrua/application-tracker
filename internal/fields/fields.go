@@ -11,10 +11,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/bdumitrua/application-tracker-go/internal/account"
-	"github.com/bdumitrua/application-tracker-go/internal/db"
-	"github.com/bdumitrua/application-tracker-go/internal/httpx"
-	"github.com/bdumitrua/application-tracker-go/internal/link"
+	"github.com/bdumitrua/application-tracker/internal/account"
+	"github.com/bdumitrua/application-tracker/internal/db"
+	"github.com/bdumitrua/application-tracker/internal/httpx"
+	"github.com/bdumitrua/application-tracker/internal/link"
 )
 
 // Values are the attached fields of a record by field id, each in JSON; an attached field may be empty (null).

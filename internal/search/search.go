@@ -12,7 +12,7 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
-	"github.com/bdumitrua/application-tracker-go/internal/db"
+	"github.com/bdumitrua/application-tracker/internal/db"
 )
 
 // Highlight holds the fragments with a match by field, the most telling fields first: the interface shows only some.

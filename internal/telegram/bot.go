@@ -13,7 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/bdumitrua/application-tracker-go/internal/settings"
+	"github.com/bdumitrua/application-tracker/internal/settings"
 )
 
 // BotAPI is the address of the Bot API.

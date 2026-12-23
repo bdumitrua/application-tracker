@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bdumitrua/application-tracker-go/internal/limit"
+	"github.com/bdumitrua/application-tracker/internal/limit"
 )
 
 func TestCounterStartsAgainAfterTheWindow(t *testing.T) {

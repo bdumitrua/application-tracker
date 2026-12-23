@@ -3,7 +3,7 @@ package link_test
 import (
 	"testing"
 
-	"github.com/bdumitrua/application-tracker-go/internal/link"
+	"github.com/bdumitrua/application-tracker/internal/link"
 )
 
 func TestTrackingParametersAreRemoved(t *testing.T) {

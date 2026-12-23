@@ -9,7 +9,7 @@ You need a 64-bit Linux machine with Docker and the Compose plugin. Run in a ter
 or with `sudo`:
 
 ```sh
-curl -fsSL https://github.com/bdumitrua/application-tracker-go/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/bdumitrua/application-tracker/releases/latest/download/install.sh | sh
 ```
 
 The script checks the machine and asks (in Russian):
@@ -88,7 +88,7 @@ Every account sees only its own data.
 
 ## Without Docker
 
-Take `tracker-linux-<arch>.tar.gz` from the [releases page](https://github.com/bdumitrua/application-tracker-go/releases):
+Take `tracker-linux-<arch>.tar.gz` from the [releases page](https://github.com/bdumitrua/application-tracker/releases):
 the program needs nothing else.
 
 ```sh

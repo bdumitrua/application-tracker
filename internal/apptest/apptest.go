@@ -18,9 +18,9 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
-	"github.com/bdumitrua/application-tracker-go/internal/account"
-	"github.com/bdumitrua/application-tracker-go/internal/app"
-	"github.com/bdumitrua/application-tracker-go/internal/db"
+	"github.com/bdumitrua/application-tracker/internal/account"
+	"github.com/bdumitrua/application-tracker/internal/app"
+	"github.com/bdumitrua/application-tracker/internal/db"
 )
 
 // Password is the password of every account made by SignedIn.

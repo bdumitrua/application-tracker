@@ -1,4 +1,4 @@
-module github.com/bdumitrua/application-tracker-go
+module github.com/bdumitrua/application-tracker
 
 go 1.26.0
 

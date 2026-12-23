@@ -10,10 +10,10 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/bdumitrua/application-tracker-go/internal/account"
-	"github.com/bdumitrua/application-tracker-go/internal/db"
-	"github.com/bdumitrua/application-tracker-go/internal/httpx"
-	"github.com/bdumitrua/application-tracker-go/internal/search"
+	"github.com/bdumitrua/application-tracker/internal/account"
+	"github.com/bdumitrua/application-tracker/internal/db"
+	"github.com/bdumitrua/application-tracker/internal/httpx"
+	"github.com/bdumitrua/application-tracker/internal/search"
 )
 
 // Comment is an entry of a timeline: a text of the user ("comment") or a change of the stage ("status_change").

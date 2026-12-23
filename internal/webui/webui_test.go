@@ -8,7 +8,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/bdumitrua/application-tracker-go/internal/webui"
+	"github.com/bdumitrua/application-tracker/internal/webui"
 )
 
 func TestAUTH_22_ThePageRunsOnlyItsOwnCode(t *testing.T) {

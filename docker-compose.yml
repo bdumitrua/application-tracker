@@ -1,13 +1,13 @@
 # Toolchain images for development and checks (.agents/memory/checks.md). An install does not use this file:
 # the install script writes its own.
-name: application-tracker-go
+name: application-tracker-dev
 
 services:
   app:
     build:
       context: .
       target: dev
-    image: application-tracker-go-app
+    image: application-tracker-app
     command: go run ./cmd/tracker serve
     environment:
       TRACKER_LISTEN: 0.0.0.0:8080
@@ -27,7 +27,7 @@ services:
     build:
       context: .
       target: frontend-dev
-    image: application-tracker-go-frontend
+    image: application-tracker-frontend
     command: npm run dev -- --host 0.0.0.0
     environment:
       TRACKER_API: http://app:8080

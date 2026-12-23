@@ -11,7 +11,7 @@ import (
 	// The binary runs where the system has no time zones
 	_ "time/tzdata"
 
-	"github.com/bdumitrua/application-tracker-go/internal/db"
+	"github.com/bdumitrua/application-tracker/internal/db"
 )
 
 // Settings are the settings of an account; a key without a row has its default.

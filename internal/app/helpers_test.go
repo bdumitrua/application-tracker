@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/bdumitrua/application-tracker-go/internal/apptest"
+	"github.com/bdumitrua/application-tracker/internal/apptest"
 )
 
 // object is a JSON object of a request or an answer.

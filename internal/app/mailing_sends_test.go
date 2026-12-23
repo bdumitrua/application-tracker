@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bdumitrua/application-tracker-go/internal/app"
-	"github.com/bdumitrua/application-tracker-go/internal/apptest"
-	"github.com/bdumitrua/application-tracker-go/internal/mailing"
+	"github.com/bdumitrua/application-tracker/internal/app"
+	"github.com/bdumitrua/application-tracker/internal/apptest"
+	"github.com/bdumitrua/application-tracker/internal/mailing"
 )
 
 // telegramFake records what is posted instead of posting it.

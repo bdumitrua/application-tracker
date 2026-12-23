@@ -13,8 +13,8 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
-	"github.com/bdumitrua/application-tracker-go/internal/db"
-	"github.com/bdumitrua/application-tracker-go/internal/limit"
+	"github.com/bdumitrua/application-tracker/internal/db"
+	"github.com/bdumitrua/application-tracker/internal/limit"
 )
 
 const (

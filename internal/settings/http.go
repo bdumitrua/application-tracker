@@ -12,11 +12,11 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/bdumitrua/application-tracker-go/internal/account"
-	"github.com/bdumitrua/application-tracker-go/internal/db"
-	"github.com/bdumitrua/application-tracker-go/internal/dictionary"
-	"github.com/bdumitrua/application-tracker-go/internal/httpx"
-	"github.com/bdumitrua/application-tracker-go/internal/limit"
+	"github.com/bdumitrua/application-tracker/internal/account"
+	"github.com/bdumitrua/application-tracker/internal/db"
+	"github.com/bdumitrua/application-tracker/internal/dictionary"
+	"github.com/bdumitrua/application-tracker/internal/httpx"
+	"github.com/bdumitrua/application-tracker/internal/limit"
 )
 
 // The limits of the reminders of one action.

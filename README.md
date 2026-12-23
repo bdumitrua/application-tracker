@@ -6,7 +6,7 @@
 
 **A self-hosted tracker for a job search: every application, company and interview in one place.**
 
-[![CI](https://github.com/bdumitrua/application-tracker-go/actions/workflows/ci.yml/badge.svg)](https://github.com/bdumitrua/application-tracker-go/actions/workflows/ci.yml)
+[![CI](https://github.com/bdumitrua/application-tracker/actions/workflows/ci.yml/badge.svg)](https://github.com/bdumitrua/application-tracker/actions/workflows/ci.yml)
 [![Go 1.26](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)](go.mod)
 [![SQLite](https://img.shields.io/badge/SQLite-one_file-003B57?logo=sqlite&logoColor=white)](#how-it-is-built)
 [![License: MIT](https://img.shields.io/badge/license-MIT-7c6cf5)](LICENSE)
@@ -61,7 +61,7 @@ The people and companies in the pictures are invented.
 You need a 64-bit Linux machine, amd64 or arm64, with Docker. A Raspberry Pi is enough.
 
 ```sh
-curl -fsSL https://github.com/bdumitrua/application-tracker-go/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/bdumitrua/application-tracker/releases/latest/download/install.sh | sh
 ```
 
 The script asks for a folder, an address and an email, starts the tracker and prints a password. The address is either a

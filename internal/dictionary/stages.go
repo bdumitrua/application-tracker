@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/bdumitrua/application-tracker-go/internal/account"
-	"github.com/bdumitrua/application-tracker-go/internal/db"
-	"github.com/bdumitrua/application-tracker-go/internal/httpx"
-	"github.com/bdumitrua/application-tracker-go/internal/search"
+	"github.com/bdumitrua/application-tracker/internal/account"
+	"github.com/bdumitrua/application-tracker/internal/db"
+	"github.com/bdumitrua/application-tracker/internal/httpx"
+	"github.com/bdumitrua/application-tracker/internal/search"
 )
 
 var colors = []string{"slate", "blue", "violet", "amber", "emerald", "rose", "cyan", "orange"}

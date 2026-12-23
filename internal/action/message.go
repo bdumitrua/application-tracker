@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bdumitrua/application-tracker-go/internal/httpx"
+	"github.com/bdumitrua/application-tracker/internal/httpx"
 )
 
 var typeLabels = map[string]string{

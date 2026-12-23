@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bdumitrua/application-tracker-go/internal/mailing"
+	"github.com/bdumitrua/application-tracker/internal/mailing"
 )
 
 func TestMAIL_12_NextTimeOfASchedule(t *testing.T) {

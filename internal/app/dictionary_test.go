@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/bdumitrua/application-tracker-go/internal/apptest"
-	"github.com/bdumitrua/application-tracker-go/internal/dictionary"
+	"github.com/bdumitrua/application-tracker/internal/apptest"
+	"github.com/bdumitrua/application-tracker/internal/dictionary"
 )
 
 type dictionaries struct {

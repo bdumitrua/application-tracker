@@ -1,10 +1,10 @@
 #!/bin/sh
 # Installs the tracker with Docker Compose, or upgrades an installed one, asking for what it needs:
-#   curl -fsSL https://github.com/bdumitrua/application-tracker-go/releases/latest/download/install.sh | sh
+#   curl -fsSL https://github.com/bdumitrua/application-tracker/releases/latest/download/install.sh | sh
 # TRACKER_IMAGE installs an image built on this machine instead of a released one (make install).
 set -eu
 
-repository=bdumitrua/application-tracker-go
+repository=bdumitrua/application-tracker
 version='@VERSION@' # filled in by the release workflow
 image=${TRACKER_IMAGE:-ghcr.io/$repository:$version}
 docs=https://github.com/$repository/blob/main/docs

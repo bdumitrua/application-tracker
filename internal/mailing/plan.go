@@ -6,8 +6,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/bdumitrua/application-tracker-go/internal/db"
-	"github.com/bdumitrua/application-tracker-go/internal/settings"
+	"github.com/bdumitrua/application-tracker/internal/db"
+	"github.com/bdumitrua/application-tracker/internal/settings"
 )
 
 const secondsPerMinute = 60

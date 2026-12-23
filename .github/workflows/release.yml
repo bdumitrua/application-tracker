@@ -24,7 +24,7 @@ jobs:
 
       - name: Check the released commit
         run: |
-          docker build --target dev -t application-tracker-go-app .
+          docker build --target dev -t application-tracker-app .
           make check
 
       # :latest moves only with the highest version: a fix of an older one must not take it back

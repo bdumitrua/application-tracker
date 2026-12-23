@@ -2,11 +2,11 @@
 # needed on the machine. RACE=0 leaves out the race detector where it cannot start (.agents/memory/checks.md).
 RACE ?= 1
 PKG ?= ./...
-IMAGE := application-tracker-go-app
-UI_IMAGE := application-tracker-go-frontend
-RELEASE_IMAGE := application-tracker-go:local
+IMAGE := application-tracker-app
+UI_IMAGE := application-tracker-frontend
+RELEASE_IMAGE := application-tracker:local
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
-CACHE := $(HOME)/.cache/application-tracker-go
+CACHE := $(HOME)/.cache/application-tracker
 
 RUN = mkdir -p $(CACHE) && docker run --rm --user "$$(id -u):$$(id -g)" -e HOME=/tmp \
 	-e GOMODCACHE=/cache/mod -e GOCACHE=/cache/build -e GOLANGCI_LINT_CACHE=/cache/lint \

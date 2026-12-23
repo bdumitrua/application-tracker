@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bdumitrua/application-tracker-go/internal/httpx"
+	"github.com/bdumitrua/application-tracker/internal/httpx"
 )
 
 func serve(t *testing.T, body string, handler httpx.Handler) *httptest.ResponseRecorder {

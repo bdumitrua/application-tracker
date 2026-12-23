@@ -4,7 +4,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/bdumitrua/application-tracker-go/internal/settings"
+	"github.com/bdumitrua/application-tracker/internal/settings"
 )
 
 // ScheduleType tells how a schedule repeats.

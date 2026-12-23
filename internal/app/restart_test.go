@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bdumitrua/application-tracker-go/internal/apptest"
+	"github.com/bdumitrua/application-tracker/internal/apptest"
 )
 
 func TestINST_5_ARestartKeepsPlannedMailings(t *testing.T) {

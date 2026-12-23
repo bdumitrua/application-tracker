@@ -8,10 +8,10 @@ import (
 	"math"
 	"net/http"
 
-	"github.com/bdumitrua/application-tracker-go/internal/account"
-	"github.com/bdumitrua/application-tracker-go/internal/db"
-	"github.com/bdumitrua/application-tracker-go/internal/files"
-	"github.com/bdumitrua/application-tracker-go/internal/httpx"
+	"github.com/bdumitrua/application-tracker/internal/account"
+	"github.com/bdumitrua/application-tracker/internal/db"
+	"github.com/bdumitrua/application-tracker/internal/files"
+	"github.com/bdumitrua/application-tracker/internal/httpx"
 )
 
 // Routes mounts the API of mailings.

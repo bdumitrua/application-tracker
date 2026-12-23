@@ -6,7 +6,7 @@
 
 **Трекер поиска работы на своём сервере: отклики, компании и собеседования в одном месте.**
 
-[![CI](https://github.com/bdumitrua/application-tracker-go/actions/workflows/ci.yml/badge.svg)](https://github.com/bdumitrua/application-tracker-go/actions/workflows/ci.yml)
+[![CI](https://github.com/bdumitrua/application-tracker/actions/workflows/ci.yml/badge.svg)](https://github.com/bdumitrua/application-tracker/actions/workflows/ci.yml)
 [![Go 1.26](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)](go.mod)
 [![SQLite](https://img.shields.io/badge/SQLite-one_file-003B57?logo=sqlite&logoColor=white)](#как-устроен)
 [![License: MIT](https://img.shields.io/badge/license-MIT-7c6cf5)](LICENSE)
@@ -59,7 +59,7 @@
 Нужна 64-битная машина с Linux (amd64 или arm64) и Docker. Хватит и Raspberry Pi.
 
 ```sh
-curl -fsSL https://github.com/bdumitrua/application-tracker-go/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/bdumitrua/application-tracker/releases/latest/download/install.sh | sh
 ```
 
 Скрипт спросит папку, адрес и email, запустит трекер и покажет пароль. Адрес: домен (HTTPS настроит Caddy) или адрес в

@@ -20,7 +20,7 @@ import (
 	"github.com/gotd/td/tg"
 	"github.com/gotd/td/tgerr"
 
-	"github.com/bdumitrua/application-tracker-go/internal/mailing"
+	"github.com/bdumitrua/application-tracker/internal/mailing"
 )
 
 // generalTopic is the topic every forum has; a post goes there without naming it.

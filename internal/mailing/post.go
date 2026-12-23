@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bdumitrua/application-tracker-go/internal/db"
+	"github.com/bdumitrua/application-tracker/internal/db"
 )
 
 // errStopped ends a send that may not go out any more; attempt.stopped says why.

@@ -19,8 +19,8 @@ import (
 	"github.com/gotd/td/tg"
 	"github.com/gotd/td/tgerr"
 
-	"github.com/bdumitrua/application-tracker-go/internal/mailing"
-	"github.com/bdumitrua/application-tracker-go/internal/version"
+	"github.com/bdumitrua/application-tracker/internal/mailing"
+	"github.com/bdumitrua/application-tracker/internal/version"
 )
 
 // Dir is the folder of the Telegram sessions inside the data folder.

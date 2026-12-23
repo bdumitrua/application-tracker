@@ -29,7 +29,7 @@ COPY frontend/embed.go ./frontend/
 COPY --from=frontend /src/frontend/dist/ ./frontend/dist/
 RUN --mount=type=cache,target=/root/.cache/go-build CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" \
     go build -trimpath -buildvcs=false \
-    -ldflags "-s -w -X github.com/bdumitrua/application-tracker-go/internal/version.Version=$VERSION" \
+    -ldflags "-s -w -X github.com/bdumitrua/application-tracker/internal/version.Version=$VERSION" \
     -o /out/tracker ./cmd/tracker && mkdir /out/data
 
 # Only the binary, for the release files

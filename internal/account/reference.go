@@ -4,8 +4,8 @@ import (
 	"context"
 	"math"
 
-	"github.com/bdumitrua/application-tracker-go/internal/db"
-	"github.com/bdumitrua/application-tracker-go/internal/httpx"
+	"github.com/bdumitrua/application-tracker/internal/db"
+	"github.com/bdumitrua/application-tracker/internal/httpx"
 )
 
 // The records a payload may point to.

@@ -9,11 +9,11 @@ import (
 	"slices"
 	"time"
 
-	"github.com/bdumitrua/application-tracker-go/internal/account"
-	"github.com/bdumitrua/application-tracker-go/internal/db"
-	"github.com/bdumitrua/application-tracker-go/internal/files"
-	"github.com/bdumitrua/application-tracker-go/internal/httpx"
-	"github.com/bdumitrua/application-tracker-go/internal/settings"
+	"github.com/bdumitrua/application-tracker/internal/account"
+	"github.com/bdumitrua/application-tracker/internal/db"
+	"github.com/bdumitrua/application-tracker/internal/files"
+	"github.com/bdumitrua/application-tracker/internal/httpx"
+	"github.com/bdumitrua/application-tracker/internal/settings"
 )
 
 const (

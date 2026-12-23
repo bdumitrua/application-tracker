@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bdumitrua/application-tracker-go/internal/apptest"
+	"github.com/bdumitrua/application-tracker/internal/apptest"
 )
 
 func path(id int64) string { return fmt.Sprintf("/applications/%d", id) }

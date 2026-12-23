@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bdumitrua/application-tracker-go/internal/cli"
+	"github.com/bdumitrua/application-tracker/internal/cli"
 )
 
 type result struct {

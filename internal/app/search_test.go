@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bdumitrua/application-tracker-go/internal/apptest"
-	"github.com/bdumitrua/application-tracker-go/internal/search"
+	"github.com/bdumitrua/application-tracker/internal/apptest"
+	"github.com/bdumitrua/application-tracker/internal/search"
 )
 
 func found(list, text string) string { return "/" + list + "?q=" + url.QueryEscape(text) }

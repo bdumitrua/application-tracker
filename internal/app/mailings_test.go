@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bdumitrua/application-tracker-go/internal/apptest"
+	"github.com/bdumitrua/application-tracker/internal/apptest"
 )
 
 func mailingPath(id int64, rest string) string { return fmt.Sprintf("/mailings/%d%s", id, rest) }
