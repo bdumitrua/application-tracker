@@ -39,6 +39,7 @@ func (s *Service) Routes(handle func(pattern string, handler httpx.Handler)) {
 	handle("PUT /custom-fields/{id}", s.saveField)
 	handle("DELETE /custom-fields/{id}", s.deleteField)
 	handle("PUT /custom-fields/reorder", s.reorder("custom_fields"))
+	handle("PUT /resumes/reorder", s.reorder("resumes"))
 	handle("GET /dictionaries", s.all)
 }
 
@@ -46,7 +47,7 @@ func (s *Service) all(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	args := []any{account.Current(ctx).ID}
 	stages, sources := []Stage{}, []Source{}
-	err := each(ctx, s.conn, stageQuery+` ORDER BY position, id`, args, func(rows *sql.Rows) error {
+	err := db.Each(ctx, s.conn, stageQuery+` ORDER BY position, id`, args, func(rows *sql.Rows) error {
 		var stage Stage
 		err := rows.Scan(stage.columns()...)
 		stages = append(stages, stage)
@@ -55,7 +56,7 @@ func (s *Service) all(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return fmt.Errorf("list stages: %w", err)
 	}
-	err = each(ctx, s.conn, sourceQuery+` ORDER BY position, id`, args, func(rows *sql.Rows) error {
+	err = db.Each(ctx, s.conn, sourceQuery+` ORDER BY position, id`, args, func(rows *sql.Rows) error {
 		var source Source
 		err := rows.Scan(source.columns()...)
 		sources = append(sources, source)
@@ -138,8 +139,8 @@ func (s *Service) owns(ctx context.Context, conn db.Querier, table string, id in
 	return nil
 }
 
-// checkName refuses a name another row of the account has, whatever its case.
-func checkName(ctx context.Context, tx *sql.Tx, table, name string, id int64) error {
+// CheckName refuses a name another row of the account has, whatever its case.
+func CheckName(ctx context.Context, tx *sql.Tx, table, name string, id int64) error {
 	var taken int
 	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM `+table+` WHERE user_id = ? AND name_key = ? AND id <> ?`,
 		account.Current(ctx).ID, db.Fold(name), id).Scan(&taken)

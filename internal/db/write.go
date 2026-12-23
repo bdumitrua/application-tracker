@@ -45,3 +45,11 @@ func Delete(ctx context.Context, conn Querier, table string, id int64) error {
 	}
 	return nil
 }
+
+// Exec runs a statement; doing names it in the error.
+func Exec(ctx context.Context, conn Querier, doing, query string, args ...any) error {
+	if _, err := conn.ExecContext(ctx, query, args...); err != nil {
+		return fmt.Errorf("%s: %w", doing, err)
+	}
+	return nil
+}

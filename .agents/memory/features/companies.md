@@ -4,6 +4,14 @@ A company is its own record that applications point to, so its data —
 location, website, contacts — is filled once and reused. Moved here on
 2026-11-22 from the companies plan of 2026-11-12.
 
+## Criteria
+
+CMP-1 a company keeps every field; empty text is null; contacts keep their order
+CMP-2 the name is unique among live companies ignoring case → «Компания с таким названием уже есть»; the name of a deleted one is free
+CMP-3 a delete with live applications → 422 «У компании N отклика — сначала удалите их»; otherwise the company is hidden
+CMP-4 a save replaces the contacts: with `id` updated, without added, missing deleted and unlinked from applications; an `id` of another company → 422
+CMP-5 filters and sorts of `api.md`; options list names and distinct countries
+
 ## How it works
 
 - A company has a name (required, unique ignoring case), website, country,

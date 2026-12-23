@@ -126,3 +126,41 @@ func Body(w http.ResponseWriter, r *http.Request) (*Input, error) {
 	}
 	return NewInput(values), nil
 }
+
+// OptionalID reads the id in the address of an update, or 0 for a new record.
+func OptionalID(r *http.Request) (int64, error) {
+	if r.PathValue("id") == "" {
+		return 0, nil
+	}
+	return ID(r, "id")
+}
+
+// SavedStatus is 201 for a new record and 200 for an update of record id.
+func SavedStatus(id int64) int {
+	if id == 0 {
+		return http.StatusCreated
+	}
+	return http.StatusOK
+}
+
+// Plural picks the Russian form of a noun after a number: 1 отклик, 2 отклика, 5 откликов.
+func Plural(count int, one, few, many string) string {
+	switch last := count % 10; {
+	case count%100 >= 11 && count%100 <= 14:
+		return many
+	case last == 1:
+		return one
+	case last >= 2 && last <= 4:
+		return few
+	default:
+		return many
+	}
+}
+
+// Found turns the result of a lookup into an error: its own one, or ErrNotFound when there is no such record.
+func Found(found bool, err error) error {
+	if err == nil && !found {
+		return ErrNotFound
+	}
+	return err
+}

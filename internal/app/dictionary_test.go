@@ -110,3 +110,28 @@ func TestCustomFieldRefusesWrongOptions(t *testing.T) {
 	}).Want(t, http.StatusUnprocessableEntity).
 		WantJSON(t, refusal("options.0.id", "Выбранное значение поля «Вариант» не существует."))
 }
+
+func TestUsedStagesAndFieldsAreGuarded(t *testing.T) {
+	client := apptest.New(t).SignedIn(t, owner)
+	field := object{"name": "Стек", "type": "multiselect", "scope": "application", "options": []object{{"label": "Go"}, {"label": "PHP"}}}
+	id := add(t, client, "/custom-fields", field)
+	company := addCompany(t, client, "Альфа")
+	first := addApplication(t, client, company, "1", object{"field_values": object{fmt.Sprint(id): []int{1, 2}}})
+	second := addApplication(t, client, company, "2", object{"field_values": object{fmt.Sprint(id): []int{2}}})
+	client.Do(t, http.MethodDelete, "/stages/1", nil).Want(t, http.StatusUnprocessableEntity).
+		WantJSON(t, refusal("status", "Сначала перенесите отклики из этого статуса"))
+	all := lists(t, client)
+	want(t, "applications in the first stage", all.Statuses[0].ApplicationsCount, 2)
+	want(t, "counts of the field", fmt.Sprint(all.CustomFields[0].ValuesCount, all.CustomFields[0].Options[0].UsageCount,
+		all.CustomFields[0].Options[1].UsageCount), "2 1 2")
+
+	address := fmt.Sprintf("/custom-fields/%d", id)
+	put(t, client, address, object{"name": "Стек", "type": "string"}).Want(t, http.StatusUnprocessableEntity).
+		WantJSON(t, refusal("type", "Тип поля нельзя изменить: оно заполнено в 2 откликах"))
+	put(t, client, address, object{"name": "Стек", "type": "multiselect", "options": []object{{"id": 1, "label": "Go"}}}).
+		Want(t, http.StatusOK)
+	want(t, "values of the first", show(t, client, path(first))["field_values"], fmt.Sprintf("map[%d:[1]]", id))
+	want(t, "values of the second", show(t, client, path(second))["field_values"], fmt.Sprintf("map[%d:<nil>]", id))
+	remove(t, client, address)
+	want(t, "values without the field", show(t, client, path(first))["field_values"], "map[]")
+}

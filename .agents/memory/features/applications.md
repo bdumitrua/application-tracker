@@ -5,6 +5,17 @@ board and as a table, with base and custom fields, notes, comments, filters
 and full-text search. Moved here on 2026-11-22 from the MVP plan of
 2026-11-12, with the later changes (companies, resumes, hh.ru import).
 
+## Criteria
+
+APP-1 an application keeps every field; links lose tracking parameters (utm_*, hh.ru labels, click ids), the rest of a link stays as written; the list has `company` without contacts
+APP-2 a wrong field → 422 on that field; `contact_ids` of another company → «Контакты должны принадлежать выбранной компании»; unknown custom field → «Передано неизвестное поле»
+APP-3 a move puts the card at the index and rewrites the columns 0..n-1; another stage (move or PUT) adds a `status_change` comment with both names, a PUT puts the card on top; a delete closes the gap
+APP-4 filters and sorts of `api.md`; an unknown sort, direction or format → 422; checkbox `0` also finds records without the field
+APP-5 another company → the application's actions move to it and lose the old contacts
+APP-6 the list shows the nearest open dated action, all-day first within a day
+APP-7 hh.ru import → application in the first stage, source hh.ru (added when missing); the same vacancy again → 200 with the existing one, nothing changes
+APP-8 import finds the company by hh.ru employer id, then by name (and remembers the id), otherwise adds it; a deleted company is not reused
+
 ## How it works
 
 - Board `/board` (the default page): columns are statuses; a card is dragged

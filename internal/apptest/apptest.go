@@ -6,6 +6,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -158,7 +160,24 @@ func (c *Client) Send(t *testing.T, request *http.Request) *Response {
 	return &Response{Code: recorder.Code, Header: recorder.Header(), Body: recorder.Body.Bytes()}
 }
 
-// Get, Post, Put, Patch and Delete send a request with that method.
+// Upload posts a file as a form does.
+func (c *Client) Upload(t *testing.T, path, name string, content []byte) *Response {
+	t.Helper()
+	var payload bytes.Buffer
+	form := multipart.NewWriter(&payload)
+	part, err := form.CreateFormFile("file", name)
+	if err == nil {
+		_, err = part.Write(content)
+	}
+	if err = errors.Join(err, form.Close()); err != nil {
+		t.Fatalf("write the form: %v", err)
+	}
+	request := httptest.NewRequest(http.MethodPost, PublicURL+"/api"+path, &payload)
+	request.Header.Set("Content-Type", form.FormDataContentType())
+	return c.Send(t, request)
+}
+
+// Get sends a GET request.
 func (c *Client) Get(t *testing.T, path string) *Response {
 	t.Helper()
 	return c.Do(t, http.MethodGet, path, nil)

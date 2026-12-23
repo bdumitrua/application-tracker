@@ -16,8 +16,13 @@ import (
 	"time"
 
 	"github.com/bdumitrua/application-tracker-go/internal/account"
+	"github.com/bdumitrua/application-tracker-go/internal/application"
+	"github.com/bdumitrua/application-tracker-go/internal/comment"
+	"github.com/bdumitrua/application-tracker-go/internal/company"
 	"github.com/bdumitrua/application-tracker-go/internal/dictionary"
+	"github.com/bdumitrua/application-tracker-go/internal/files"
 	"github.com/bdumitrua/application-tracker-go/internal/httpx"
+	"github.com/bdumitrua/application-tracker-go/internal/resume"
 	"github.com/bdumitrua/application-tracker-go/internal/webui"
 )
 
@@ -46,6 +51,7 @@ type App struct {
 
 	config  Config
 	conn    *sql.DB
+	files   *files.Store
 	auth    *account.HTTP
 	mux     *http.ServeMux
 	guarded []string
@@ -68,7 +74,11 @@ func New(config Config, conn *sql.DB) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &App{Accounts: accounts, config: config, conn: conn, mux: http.NewServeMux()}
+	store, err := files.OpenStore(config.DataDir)
+	if err != nil {
+		return nil, err
+	}
+	a := &App{Accounts: accounts, config: config, conn: conn, files: store, mux: http.NewServeMux()}
 	a.auth = &account.HTTP{Accounts: accounts, Secure: public.Scheme == "https", ClientIP: a.clientIP}
 	a.routes()
 	return a, nil
@@ -80,8 +90,14 @@ func (a *App) routes() {
 	a.handle("POST /logout", a.auth.SignOut)
 	a.handle("GET /user", a.auth.Me)
 
-	// Resumes are not written yet: the list is empty until then
-	dictionary.New(a.conn, func(context.Context) (any, error) { return []any{}, nil }).Routes(a.handle)
+	resumes := resume.New(a.conn, a.config.Now, a.files)
+	resumes.Routes(a.handle)
+	dictionary.New(a.conn, resumes.List).Routes(a.handle)
+
+	companies := company.New(a.conn, a.config.Now)
+	companies.Routes(a.handle)
+	application.New(a.conn, a.config.Now, companies).Routes(a.handle)
+	comment.New(a.conn, a.config.Now).Routes(a.handle)
 
 	a.mux.Handle("/", webui.New(a.config.UI))
 	a.mux.Handle("/api/", httpx.Handler(func(http.ResponseWriter, *http.Request) error { return httpx.ErrNotFound }))

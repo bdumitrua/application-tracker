@@ -9,6 +9,7 @@ import (
 	"github.com/bdumitrua/application-tracker-go/internal/account"
 	"github.com/bdumitrua/application-tracker-go/internal/db"
 	"github.com/bdumitrua/application-tracker-go/internal/httpx"
+	"github.com/bdumitrua/application-tracker-go/internal/search"
 )
 
 var colors = []string{"slate", "blue", "violet", "amber", "emerald", "rose", "cyan", "orange"}
@@ -38,6 +39,9 @@ const sourceQuery = `SELECT id, name, position,
 	(SELECT count(*) FROM applications WHERE source_id = sources.id AND deleted_at IS NULL)
 	FROM sources WHERE user_id = ?`
 
+// withSource finds the applications that are searched by the name of a source.
+const withSource = `SELECT id FROM applications WHERE source_id = ?`
+
 func (stage *Stage) columns() []any {
 	return []any{&stage.ID, &stage.Name, &stage.Color, &stage.Position, &stage.ApplicationsCount}
 }
@@ -64,10 +68,10 @@ func (s *Service) saveStage(w http.ResponseWriter, r *http.Request) error {
 	ctx, userID := r.Context(), account.Current(r.Context()).ID
 	var stage Stage
 	err = db.InTx(ctx, s.conn, func(tx *sql.Tx) error {
-		if err := checkName(ctx, tx, "statuses", name, id); err != nil {
+		if err := CheckName(ctx, tx, "statuses", name, id); err != nil {
 			return err
 		}
-		saved, err := save(ctx, tx, "statuses", id, map[string]any{"name": name, "name_key": db.Fold(name), "color": *color})
+		saved, err := Save(ctx, tx, "statuses", id, map[string]any{"name": name, "name_key": db.Fold(name), "color": *color})
 		if err != nil {
 			return err
 		}
@@ -76,7 +80,7 @@ func (s *Service) saveStage(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return httpx.Data(w, savedStatus(id), stage)
+	return httpx.Data(w, httpx.SavedStatus(id), stage)
 }
 
 func (s *Service) deleteStage(w http.ResponseWriter, r *http.Request) error {
@@ -121,11 +125,14 @@ func (s *Service) saveSource(w http.ResponseWriter, r *http.Request) error {
 	ctx, userID := r.Context(), account.Current(r.Context()).ID
 	var source Source
 	err = db.InTx(ctx, s.conn, func(tx *sql.Tx) error {
-		if err := checkName(ctx, tx, "sources", name, id); err != nil {
+		if err := CheckName(ctx, tx, "sources", name, id); err != nil {
 			return err
 		}
-		saved, err := save(ctx, tx, "sources", id, map[string]any{"name": name, "name_key": db.Fold(name)})
+		saved, err := Save(ctx, tx, "sources", id, map[string]any{"name": name, "name_key": db.Fold(name)})
 		if err != nil {
+			return err
+		}
+		if err := search.Applications.SyncWhere(ctx, tx, withSource, saved); err != nil {
 			return err
 		}
 		return tx.QueryRowContext(ctx, sourceQuery+` AND id = ?`, userID, saved).Scan(source.columns()...)
@@ -133,7 +140,7 @@ func (s *Service) saveSource(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return httpx.Data(w, savedStatus(id), source)
+	return httpx.Data(w, httpx.SavedStatus(id), source)
 }
 
 // deleteSource leaves its applications without a source.
@@ -143,14 +150,24 @@ func (s *Service) deleteSource(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	ctx := r.Context()
-	if err := db.Delete(ctx, s.conn, "sources", id); err != nil {
+	err = db.InTx(ctx, s.conn, func(tx *sql.Tx) error {
+		used, err := db.IDs(ctx, tx, withSource, id)
+		if err != nil {
+			return err
+		}
+		if err := db.Delete(ctx, tx, "sources", id); err != nil {
+			return err
+		}
+		return search.Applications.Sync(ctx, tx, used...)
+	})
+	if err != nil {
 		return err
 	}
 	return httpx.NoContent(w)
 }
 
-// save updates row id of the account, or adds a row at the end of the list when id is 0, and returns its id.
-func save(ctx context.Context, tx *sql.Tx, table string, id int64, values map[string]any) (int64, error) {
+// Save updates row id of the account, or adds a row at the end of the list when id is 0, and returns its id.
+func Save(ctx context.Context, tx *sql.Tx, table string, id int64, values map[string]any) (int64, error) {
 	userID := account.Current(ctx).ID
 	if id == 0 {
 		position, err := nextPosition(ctx, tx, table)
@@ -163,10 +180,14 @@ func save(ctx context.Context, tx *sql.Tx, table string, id int64, values map[st
 	return id, db.Update(ctx, tx, table, id, values)
 }
 
-// savedStatus is 201 for a new row and 200 for an update.
-func savedStatus(id int64) int {
-	if id == 0 {
-		return http.StatusCreated
+// SourceNamed returns the source of the account with this name, adding it when there is none.
+func SourceNamed(ctx context.Context, tx *sql.Tx, name string) (int64, error) {
+	ids, err := db.IDs(ctx, tx, `SELECT id FROM sources WHERE user_id = ? AND name_key = ?`, account.Current(ctx).ID, db.Fold(name))
+	if err != nil {
+		return 0, err
 	}
-	return http.StatusOK
+	if len(ids) > 0 {
+		return ids[0], nil
+	}
+	return Save(ctx, tx, "sources", 0, map[string]any{"name": name, "name_key": db.Fold(name)})
 }

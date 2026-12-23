@@ -11,6 +11,7 @@ import (
 	"github.com/bdumitrua/application-tracker-go/internal/account"
 	"github.com/bdumitrua/application-tracker-go/internal/db"
 	"github.com/bdumitrua/application-tracker-go/internal/httpx"
+	"github.com/bdumitrua/application-tracker-go/internal/search"
 )
 
 // ActionTypes lists the kinds of actions.
@@ -66,7 +67,7 @@ var scopeTables = map[string]struct{ values, owner, visible, records string }{
 func (s *Service) fields(ctx context.Context, conn db.Querier) ([]*Field, error) {
 	userID := account.Current(ctx).ID
 	fields, byID := []*Field{}, map[int64]*Field{}
-	err := each(ctx, conn, `SELECT id, name, type, scope, is_default, action_types, position FROM custom_fields
+	err := db.Each(ctx, conn, `SELECT id, name, type, scope, is_default, action_types, position FROM custom_fields
 		WHERE user_id = ? ORDER BY position, id`, []any{userID}, func(rows *sql.Rows) error {
 		field := &Field{Options: []*Option{}}
 		var actionTypes string
@@ -81,7 +82,7 @@ func (s *Service) fields(ctx context.Context, conn db.Querier) ([]*Field, error)
 		return nil, fmt.Errorf("list custom fields: %w", err)
 	}
 	options := map[int64]*Option{}
-	err = each(ctx, conn, `SELECT custom_field_options.id, custom_field_id, label, custom_field_options.position
+	err = db.Each(ctx, conn, `SELECT custom_field_options.id, custom_field_id, label, custom_field_options.position
 		FROM custom_field_options JOIN custom_fields ON custom_fields.id = custom_field_id
 		WHERE user_id = ? ORDER BY custom_field_options.position, custom_field_options.id`, []any{userID},
 		func(rows *sql.Rows) error {
@@ -105,7 +106,7 @@ func countValues(ctx context.Context, conn db.Querier, fields map[int64]*Field, 
 		filled := ` FROM ` + table.values + ` AS filled JOIN custom_fields ON custom_fields.id = custom_field_id`
 		visible := ` WHERE user_id = ? AND scope = ? AND filled.value <> 'null' AND ` + table.owner + ` IN (` + table.visible + `)`
 		args := []any{account.Current(ctx).ID, scope}
-		err := each(ctx, conn, `SELECT custom_field_id, count(*)`+filled+visible+` GROUP BY custom_field_id`, args,
+		err := db.Each(ctx, conn, `SELECT custom_field_id, count(*)`+filled+visible+` GROUP BY custom_field_id`, args,
 			func(rows *sql.Rows) error {
 				var id int64
 				var count int
@@ -119,7 +120,7 @@ func countValues(ctx context.Context, conn db.Querier, fields map[int64]*Field, 
 			return fmt.Errorf("count field values: %w", err)
 		}
 		// A single choice is one number, a multiple one a list: json_each walks both
-		err = each(ctx, conn, `SELECT choice.value, count(*)`+filled+`, json_each(filled.value) AS choice`+visible+
+		err = db.Each(ctx, conn, `SELECT choice.value, count(*)`+filled+`, json_each(filled.value) AS choice`+visible+
 			` AND custom_fields.type IN ('radio', 'select', 'multiselect') GROUP BY choice.value`, args,
 			func(rows *sql.Rows) error {
 				var id int64
@@ -172,7 +173,7 @@ func (s *Service) saveField(w http.ResponseWriter, r *http.Request) error {
 		if err := in.Err(); err != nil {
 			return err
 		}
-		if err := checkName(ctx, tx, "custom_fields", wanted.Name, id); err != nil {
+		if err := CheckName(ctx, tx, "custom_fields", wanted.Name, id); err != nil {
 			return err
 		}
 		if id != 0 && current.Type != wanted.Type && current.ValuesCount > 0 {
@@ -183,14 +184,15 @@ func (s *Service) saveField(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return fmt.Errorf("encode action types: %w", err)
 		}
-		saved, err := save(ctx, tx, "custom_fields", id, map[string]any{
+		saved, err := Save(ctx, tx, "custom_fields", id, map[string]any{
 			"name": wanted.Name, "name_key": db.Fold(wanted.Name), "type": wanted.Type, "scope": wanted.Scope,
 			"is_default": wanted.IsDefault, "action_types": string(actionTypes),
 		})
 		if err != nil {
 			return err
 		}
-		if err := syncOptions(ctx, tx, saved, current, wanted); err != nil {
+		err = reindexed(ctx, tx, saved, func() error { return syncOptions(ctx, tx, saved, current, wanted) })
+		if err != nil {
 			return err
 		}
 		field, err = s.field(ctx, tx, saved)
@@ -199,7 +201,7 @@ func (s *Service) saveField(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return httpx.Data(w, savedStatus(id), field)
+	return httpx.Data(w, httpx.SavedStatus(id), field)
 }
 
 // readField reads what the user wants the field to be. The scope is fixed at creation: the values it already has would
@@ -289,8 +291,8 @@ func syncOptions(ctx context.Context, tx *sql.Tx, fieldID int64, current, wanted
 		if query[len(query)-1] == '?' {
 			args = append(db.Args(gone), fieldID)
 		}
-		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
-			return fmt.Errorf("remove field options: %w", err)
+		if err := db.Exec(ctx, tx, "remove field options", query, args...); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -302,23 +304,31 @@ func (s *Service) deleteField(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	ctx := r.Context()
-	if err := db.Delete(ctx, s.conn, "custom_fields", id); err != nil {
+	err = db.InTx(ctx, s.conn, func(tx *sql.Tx) error {
+		return reindexed(ctx, tx, id, func() error { return db.Delete(ctx, tx, "custom_fields", id) })
+	})
+	if err != nil {
 		return err
 	}
 	return httpx.NoContent(w)
 }
 
-// each runs a query and calls scan for every row.
-func each(ctx context.Context, conn db.Querier, query string, args []any, scan func(rows *sql.Rows) error) error {
-	rows, err := conn.QueryContext(ctx, query, args...)
+// reindexed runs a change of a field and updates the index of the records that have it: they are searched by its name
+// and the labels of its options.
+func reindexed(ctx context.Context, tx *sql.Tx, id int64, change func() error) error {
+	applications, err := db.IDs(ctx, tx, `SELECT application_id FROM application_field_values WHERE custom_field_id = ?`, id)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
-		if err := scan(rows); err != nil {
-			return err
-		}
+	companies, err := db.IDs(ctx, tx, `SELECT company_id FROM company_field_values WHERE custom_field_id = ?`, id)
+	if err != nil {
+		return err
 	}
-	return rows.Err()
+	if err := change(); err != nil {
+		return err
+	}
+	if err := search.Applications.Sync(ctx, tx, applications...); err != nil {
+		return err
+	}
+	return search.Companies.Sync(ctx, tx, companies...)
 }
