@@ -17,6 +17,9 @@
   `check.sh --full` once at the end of the task. They run in one-off
   containers of the images `application-tracker-go-app` (root module) and
   `application-tracker-go-frontend`.
+- `make lint`, `make test`, `make check` run the Go part. `make test RACE=0`
+  leaves out the race detector: it cannot start on a kernel with 39-bit
+  addresses (64-bit Raspberry Pi OS). CI runs it on amd64.
 - The Go toolchain and the linter version are pinned in the `dev` stage of
   the `Dockerfile`.
 

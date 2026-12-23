@@ -1,0 +1,212 @@
+// Package apptest runs a whole instance over a temporary data folder, so tests talk to it as a browser does.
+package apptest
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"golang.org/x/crypto/bcrypt"
+
+	"github.com/bdumitrua/application-tracker-go/internal/account"
+	"github.com/bdumitrua/application-tracker-go/internal/app"
+	"github.com/bdumitrua/application-tracker-go/internal/db"
+)
+
+// Password is the password of every account made by SignedIn.
+const Password = "correct horse"
+
+// PublicURL is the address of the instance in tests.
+const PublicURL = "http://tracker.test"
+
+// Clock is a clock a test moves by hand.
+type Clock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+// Now returns the current moment of the clock.
+func (c *Clock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+// Set moves the clock to a moment.
+func (c *Clock) Set(moment time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = moment
+}
+
+// Add moves the clock forward.
+func (c *Clock) Add(step time.Duration) { c.Set(c.Now().Add(step)) }
+
+// Env is an instance under test.
+type Env struct {
+	App   *app.App
+	DB    *sql.DB
+	Clock *Clock
+	// Dir is the data folder.
+	Dir string
+}
+
+// New starts an instance on Monday 2026-01-05 12:00 UTC; options change its config first.
+func New(t *testing.T, options ...func(*app.Config)) *Env {
+	t.Helper()
+	env := &Env{Clock: &Clock{now: time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC)}, Dir: t.TempDir()}
+	conn, err := db.Open(context.Background(), env.Dir)
+	if err != nil {
+		t.Fatalf("open the database: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	env.DB = conn
+	config := app.Config{
+		DataDir: env.Dir, PublicURL: PublicURL, Now: env.Clock.Now, PasswordCost: bcrypt.MinCost,
+		UI: fstest.MapFS{"index.html": {Data: []byte("<!doctype html>")}},
+	}
+	for _, option := range options {
+		option(&config)
+	}
+	env.App, err = app.New(config, conn)
+	if err != nil {
+		t.Fatalf("build the app: %v", err)
+	}
+	return env
+}
+
+// AddUser creates an account with Password.
+func (e *Env) AddUser(t *testing.T, email string) account.User {
+	t.Helper()
+	user, err := e.App.Accounts.Create(context.Background(), email, Password)
+	if err != nil {
+		t.Fatalf("add %s: %v", email, err)
+	}
+	return user
+}
+
+// SignedIn creates an account and returns its browser.
+func (e *Env) SignedIn(t *testing.T, email string) *Client {
+	t.Helper()
+	client := &Client{env: e, User: e.AddUser(t, email)}
+	client.Post(t, "/login", map[string]any{"email": email, "password": Password}).Want(t, http.StatusOK)
+	return client
+}
+
+// Guest returns a browser without a session.
+func (e *Env) Guest() *Client { return &Client{env: e} }
+
+// Client is a browser: it keeps the cookie the instance gave it.
+type Client struct {
+	User account.User
+	// RemoteAddr is the address requests come from.
+	RemoteAddr string
+	// Header is added to every request.
+	Header http.Header
+
+	env    *Env
+	cookie *http.Cookie
+}
+
+// Response is an answer of the instance.
+type Response struct {
+	Code   int
+	Header http.Header
+	Body   []byte
+}
+
+// Do sends a request to a path under /api; a body that is not nil goes as JSON.
+func (c *Client) Do(t *testing.T, method, path string, body any) *Response {
+	t.Helper()
+	var payload bytes.Buffer
+	if body != nil {
+		if err := json.NewEncoder(&payload).Encode(body); err != nil {
+			t.Fatalf("encode the body: %v", err)
+		}
+	}
+	request := httptest.NewRequest(method, PublicURL+"/api"+path, &payload)
+	request.Header.Set("Content-Type", "application/json")
+	return c.Send(t, request)
+}
+
+// Send sends a request made by the test.
+func (c *Client) Send(t *testing.T, request *http.Request) *Response {
+	t.Helper()
+	if c.RemoteAddr != "" {
+		request.RemoteAddr = c.RemoteAddr
+	}
+	for name, values := range c.Header {
+		request.Header[name] = values
+	}
+	if c.cookie != nil {
+		request.AddCookie(c.cookie)
+	}
+	recorder := httptest.NewRecorder()
+	c.env.App.Handler().ServeHTTP(recorder, request)
+	result := recorder.Result()
+	defer func() { _ = result.Body.Close() }()
+	for _, cookie := range result.Cookies() {
+		c.cookie = cookie
+	}
+	return &Response{Code: recorder.Code, Header: recorder.Header(), Body: recorder.Body.Bytes()}
+}
+
+// Get, Post, Put, Patch and Delete send a request with that method.
+func (c *Client) Get(t *testing.T, path string) *Response {
+	t.Helper()
+	return c.Do(t, http.MethodGet, path, nil)
+}
+
+// Post sends a POST request.
+func (c *Client) Post(t *testing.T, path string, body any) *Response {
+	t.Helper()
+	return c.Do(t, http.MethodPost, path, body)
+}
+
+// Want fails the test unless the answer has the status.
+func (r *Response) Want(t *testing.T, status int) *Response {
+	t.Helper()
+	if r.Code != status {
+		t.Fatalf("status = %d, want %d; body: %s", r.Code, status, r.Body)
+	}
+	return r
+}
+
+// WantJSON fails the test unless the body is the same JSON value as want.
+func (r *Response) WantJSON(t *testing.T, want string) {
+	t.Helper()
+	if got, expected := canonical(t, r.Body), canonical(t, []byte(want)); got != expected {
+		t.Fatalf("body = %s\nwant   %s", got, expected)
+	}
+}
+
+// Into decodes what the answer holds under "data".
+func (r *Response) Into(t *testing.T, target any) {
+	t.Helper()
+	envelope := struct {
+		Data any `json:"data"`
+	}{Data: target}
+	if err := json.Unmarshal(r.Body, &envelope); err != nil {
+		t.Fatalf("decode %s: %v", r.Body, err)
+	}
+}
+
+func canonical(t *testing.T, body []byte) string {
+	t.Helper()
+	var value any
+	if err := json.Unmarshal(body, &value); err != nil {
+		t.Fatalf("decode %q: %v", body, err)
+	}
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		t.Fatalf("encode: %v", err)
+	}
+	return string(encoded)
+}

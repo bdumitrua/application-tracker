@@ -44,7 +44,9 @@ func (in *Input) Err() error {
 func (in *Input) Fail(field, message string) { in.errs.add(in.prefix+field, message) }
 
 // Failf records a formatted error of a field.
-func (in *Input) Failf(field, format string, args ...any) { in.Fail(field, fmt.Sprintf(format, args...)) }
+func (in *Input) Failf(field, format string, args ...any) {
+	in.Fail(field, fmt.Sprintf(format, args...))
+}
 
 // Failed tells whether a field already has an error.
 func (in *Input) Failed(field string) bool { return len(in.errs.Fields[in.prefix+field]) > 0 }
@@ -54,6 +56,9 @@ func (in *Input) Has(field string) bool {
 	_, ok := in.values[field]
 	return ok
 }
+
+// Raw returns the field exactly as it was sent.
+func (in *Input) Raw(field string) any { return in.values[field] }
 
 // Value returns the field as it was sent, with strings trimmed and empty ones turned into nil.
 func (in *Input) Value(field string) any {
