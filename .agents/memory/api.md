@@ -91,7 +91,7 @@ ActionDetails     // every key of the type, null when empty
 Recurrence { frequency, interval (1..99), weekdays: int[] (1 = Mon … 7 = Sun; weekly only, else []),
              ends, until: "Y-m-d" | null, count: int | null,
              occurrence: int }   // read-only, 1 for the first instance
-Projected { action_id, date, time, duration_minutes, type, title }
+Projected { action_id, company_id: int | null, date, time, duration_minutes, type, title }
 Settings { timezone: string | null, all_day_reminder_time: "H:i",
            default_reminders: { interview: int[], test_task: int[], reach_out: int[],
                                 follow_up: int[], other: int[] },
