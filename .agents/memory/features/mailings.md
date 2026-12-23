@@ -45,7 +45,9 @@ MAIL-29 the server stops while a post goes out → after the start the send is l
 - Markdown dialect: `**жирный**`, `*курсив*`, `__подчёркнутый__`,
   `~~зачёркнутый~~`, `` `код` ``, fenced code blocks, `[текст](ссылка)`,
   `> цитата`, `||спойлер||`; an unclosed marker stays as plain characters.
-  One backend parser turns Markdown and HTML
+  A link takes brackets in pairs (`…/Go_(язык)`) and up to 2048 bytes; the
+  `__` inside a bare `https://` address is a part of it. The parser reads a
+  text in one pass: 16000 markers must not cost seconds. One backend parser turns Markdown and HTML
   into text plus Telegram entities for the preview, the length checks and
   the send; the frontend only renders the entities.
 - Each chat stores its next planned wall-clock time and `next_send_at` (UTC

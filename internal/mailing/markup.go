@@ -1,7 +1,6 @@
 package mailing
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf16"
@@ -99,102 +98,6 @@ func (b *builder) wrap(entity Entity, content func()) {
 	b.close(index)
 }
 
-// maxDepth bounds the nesting of Markdown; deeper markers stay as they are written.
-const maxDepth = 16
-
-var (
-	codeBlock   = regexp.MustCompile("^```([^\r\n`]*)\r?\n(?s:(.*?))(?m:^)```(\r?\n|\r?$)")
-	quote       = regexp.MustCompile("^>[^\r\n]*(?:\r?\n>[^\r\n]*)*")
-	quotePrefix = regexp.MustCompile("(?m)^> ?")
-	codeSpan    = regexp.MustCompile("^`([^\r\n`]+)`")
-	linkText    = regexp.MustCompile(`^\[([^\]\r\n]+)\]\(([^\s)]+)\)`)
-	markers     = []struct{ sign, entity string }{
-		{"**", Bold}, {"__", Underline}, {"~~", Strikethrough}, {"||", Spoiler}, {"*", Italic},
-	}
-)
-
-// markdown reads the dialect of the mailings; a marker without its pair stays in the text.
-func (b *builder) markdown(source string, depth int) {
-	plain := 0
-	for i := 0; i < len(source); {
-		length, render := 0, func() {}
-		if depth < maxDepth {
-			length, render = b.construct(source, i, depth+1)
-		}
-		if length == 0 {
-			i++
-			continue
-		}
-		b.append(source[plain:i])
-		render()
-		i += length
-		plain = i
-	}
-	b.append(source[plain:])
-}
-
-// construct finds what starts at a place of the source: its length there, 0 when nothing does, and how it is written.
-func (b *builder) construct(source string, at, depth int) (int, func()) {
-	rest := source[at:]
-	if at == 0 || source[at-1] == '\n' {
-		if found := codeBlock.FindStringSubmatch(rest); found != nil {
-			block := Entity{Type: Pre, Language: strings.TrimSpace(found[1])}
-			return len(found[0]) - len(found[3]), func() {
-				b.wrap(block, func() { b.append(strings.TrimRight(found[2], "\r\n")) })
-			}
-		}
-		if found := quote.FindString(rest); found != "" {
-			return len(found), func() {
-				b.wrap(Entity{Type: Blockquote}, func() { b.markdown(quotePrefix.ReplaceAllString(found, ""), depth) })
-			}
-		}
-	}
-	if found := codeSpan.FindStringSubmatch(rest); found != nil {
-		return len(found[0]), func() { b.wrap(Entity{Type: Code}, func() { b.append(found[1]) }) }
-	}
-	if found := linkText.FindStringSubmatch(rest); found != nil {
-		return len(found[0]), func() { b.wrap(Entity{Type: TextLink, URL: found[2]}, func() { b.markdown(found[1], depth) }) }
-	}
-	for _, marker := range markers {
-		if !strings.HasPrefix(rest, marker.sign) {
-			continue
-		}
-		size := len(marker.sign)
-		length := closing(rest[size:], marker.sign)
-		if length == 0 {
-			return 0, nil
-		}
-		return size + length + size, func() {
-			b.wrap(Entity{Type: marker.entity}, func() { b.markdown(rest[size:size+length], depth) })
-		}
-	}
-	return 0, nil
-}
-
-// closing is where the pair of a marker stands in the rest of its line, 0 when it has none.
-func closing(text, sign string) int {
-	line, _, _ := strings.Cut(text, "\n")
-	for i := 1; i < len(line); i++ {
-		if !strings.HasPrefix(line[i:], sign) {
-			continue
-		}
-		if sign != "*" {
-			// Of "***" the last two close the outer marker
-			for strings.HasPrefix(line[i+1:], sign) {
-				i++
-			}
-			return i
-		}
-		// A star next to another one is a part of a bold marker
-		run := len(line[i:]) - len(strings.TrimLeft(line[i:], "*"))
-		if run == 1 {
-			return i
-		}
-		i += run - 1
-	}
-	return 0
-}
-
 var htmlEntities = map[string]string{
 	"b": Bold, "strong": Bold, "i": Italic, "em": Italic, "u": Underline, "ins": Underline, "s": Strikethrough,
 	"strike": Strikethrough, "del": Strikethrough, "code": Code, "pre": Pre, "a": TextLink, "blockquote": Blockquote,
@@ -205,10 +108,12 @@ type openTag struct {
 	name string
 	// entity is its index, or -1 for a tag inside code: nothing is formatted there.
 	entity int
+	// code is the outermost tag of code around the content, nil when there is none.
+	code *openTag
 }
 
 func (b *builder) html(source string) error {
-	var stack []openTag
+	var stack []*openTag
 	leave := func(depth int) {
 		for i := len(stack) - 1; i >= depth; i-- {
 			if stack[i].entity >= 0 {
@@ -240,7 +145,15 @@ func (b *builder) html(source string) error {
 		}
 		switch kind {
 		case html.StartTagToken:
-			stack = append(stack, openTag{token.Data, b.openHTML(stack, entity, token)})
+			tag := &openTag{name: token.Data}
+			if len(stack) > 0 {
+				tag.code = stack[len(stack)-1].code
+			}
+			tag.entity = b.openHTML(tag.code, entity, token)
+			if tag.code == nil && (tag.name == "pre" || tag.name == "code") {
+				tag.code = tag
+			}
+			stack = append(stack, tag)
 		case html.EndTagToken:
 			for i := len(stack) - 1; i >= 0; i-- {
 				if stack[i].name == token.Data {
@@ -253,14 +166,11 @@ func (b *builder) html(source string) error {
 }
 
 // openHTML starts the entity of a tag. Inside code only the language of a code block means anything.
-func (b *builder) openHTML(stack []openTag, entity string, token html.Token) int {
-	for _, outer := range stack {
-		if outer.name != "pre" && outer.name != "code" {
-			continue
-		}
+func (b *builder) openHTML(code *openTag, entity string, token html.Token) int {
+	if code != nil {
 		language, isNamed := strings.CutPrefix(attribute(token, "class"), "language-")
-		if outer.name == "pre" && outer.entity >= 0 && token.Data == "code" && isNamed {
-			b.entities[outer.entity].Language = language
+		if code.name == "pre" && token.Data == "code" && isNamed {
+			b.entities[code.entity].Language = language
 		}
 		return -1
 	}
