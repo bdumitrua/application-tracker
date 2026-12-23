@@ -20,9 +20,14 @@ type result struct {
 }
 
 func run(ctx context.Context, input string, args ...string) result {
+	return runWith(ctx, nil, input, args...)
+}
+
+// runWith runs a command with settings of the environment.
+func runWith(ctx context.Context, settings map[string]string, input string, args ...string) result {
 	var out, errs bytes.Buffer
 	code := cli.Run(ctx, args, cli.Env{
-		In: strings.NewReader(input), Out: &out, Err: &errs, Getenv: func(string) string { return "" },
+		In: strings.NewReader(input), Out: &out, Err: &errs, Getenv: func(name string) string { return settings[name] },
 	})
 	return result{code, out.String(), errs.String()}
 }
@@ -123,6 +128,31 @@ func TestAUTH_9_PasswordAndEmailAreChanged(t *testing.T) {
 	}
 	if got := signIn(t, start(t, dir), "new@example.com", strings.TrimSpace(changed.out)); got != http.StatusOK {
 		t.Fatalf("sign in = %d, want 200", got)
+	}
+}
+
+func TestAUTH_12_TelegramCommandsNeedAnAccountAndTheKeys(t *testing.T) {
+	dir, ctx := t.TempDir(), context.Background()
+	run(ctx, "", "user", "create", "you@example.com", "--generate", "--data", dir)
+	keys := map[string]string{"TRACKER_TELEGRAM_API_ID": "1", "TRACKER_TELEGRAM_API_HASH": "hash"}
+	for name, test := range map[string]struct {
+		settings map[string]string
+		args     []string
+		code     int
+		want     string
+	}{
+		"unknown account":   {keys, []string{"login", "other@example.com"}, 1, "Пользователь не найден"},
+		"no keys":           {nil, []string{"login", "you@example.com"}, 1, "задайте TRACKER_TELEGRAM_API_ID"},
+		"a wrong key":       {map[string]string{"TRACKER_TELEGRAM_API_ID": "x"}, []string{"login", "you@example.com"}, 1, "должен быть числом"},
+		"nothing to forget": {keys, []string{"logout", "you@example.com"}, 0, "Аккаунт Telegram отключён"},
+		"unknown action":    {keys, []string{"status", "you@example.com"}, 2, "tracker telegram login"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := runWith(ctx, test.settings, "", append([]string{"telegram", "--data", dir}, test.args...)...)
+			if got.code != test.code || !strings.Contains(got.err, test.want) {
+				t.Fatalf("result = %+v, want %d and %q", got, test.code, test.want)
+			}
+		})
 	}
 }
 

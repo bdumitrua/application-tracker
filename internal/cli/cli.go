@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"strconv"
 	"strings"
 
 	"golang.org/x/term"
@@ -20,6 +21,7 @@ import (
 	"github.com/bdumitrua/application-tracker-go/frontend"
 	"github.com/bdumitrua/application-tracker-go/internal/app"
 	"github.com/bdumitrua/application-tracker-go/internal/db"
+	"github.com/bdumitrua/application-tracker-go/internal/mailing"
 	"github.com/bdumitrua/application-tracker-go/internal/settings"
 	"github.com/bdumitrua/application-tracker-go/internal/telegram"
 )
@@ -31,6 +33,8 @@ const usage = `Трекер откликов.
   tracker user password <email>            сменить пароль (--generate: придумать пароль)
   tracker user email <email> <новый>       сменить email
   tracker user list                        показать пользователей
+  tracker telegram login <email>           подключить аккаунт Telegram для рассылок
+  tracker telegram logout <email>          отключить аккаунт Telegram
   tracker reindex                          построить поисковый индекс заново
   tracker healthcheck                      проверить, что трекер отвечает
   tracker version                          показать версию
@@ -41,6 +45,8 @@ const usage = `Трекер откликов.
             TRACKER_PUBLIC_URL       адрес, по которому трекер открывают в браузере
             TRACKER_TRUSTED_PROXIES  адреса прокси перед трекером, через запятую
             TRACKER_TELEGRAM_BOT_TOKEN  токен бота, который присылает напоминания
+            TRACKER_TELEGRAM_API_ID     ключи Telegram API для рассылок, их выдаёт my.telegram.org
+            TRACKER_TELEGRAM_API_HASH
 `
 
 // Env is what a command gets from the system.
@@ -110,6 +116,8 @@ func (c *command) run(ctx context.Context) error {
 		return c.serve(ctx)
 	case name == "user" && len(rest) > 0:
 		return c.user(ctx, rest[0], rest[1:])
+	case name == "telegram" && len(rest) == 2:
+		return c.telegram(ctx, rest[0], rest[1])
 	case name == "reindex" && len(rest) == 0:
 		return c.reindex(ctx)
 	case name == "healthcheck" && len(rest) == 0:
@@ -154,13 +162,35 @@ func (c *command) config() (app.Config, error) {
 	if token := c.Getenv("TRACKER_TELEGRAM_BOT_TOKEN"); token != "" {
 		notifier = telegram.NewBot(telegram.BotAPI, token)
 	}
+	users, err := c.telegramUsers()
+	if err != nil {
+		return app.Config{}, err
+	}
+	var posts mailing.Telegram
+	if users != nil {
+		posts = users
+	}
 	return app.Config{
+		Telegram:       posts,
 		Notifier:       notifier,
 		DataDir:        c.data,
 		PublicURL:      c.setting("TRACKER_PUBLIC_URL", "http://"+c.localAddress()),
 		TrustedProxies: proxies,
 		UI:             ui,
 	}, nil
+}
+
+// telegramUsers opens the Telegram users of the accounts, or returns nil without the keys of the Telegram API.
+func (c *command) telegramUsers() (*telegram.Users, error) {
+	id, hash := c.Getenv("TRACKER_TELEGRAM_API_ID"), c.Getenv("TRACKER_TELEGRAM_API_HASH")
+	if id == "" && hash == "" {
+		return nil, nil
+	}
+	number, err := strconv.Atoi(id)
+	if err != nil || number <= 0 || hash == "" {
+		return nil, errors.New("TRACKER_TELEGRAM_API_ID должен быть числом, TRACKER_TELEGRAM_API_HASH не должен быть пустым")
+	}
+	return telegram.NewUsers(number, hash, c.data)
 }
 
 // localAddress is where this machine reaches the instance; one that listens everywhere answers on localhost.
@@ -203,6 +233,20 @@ func (c *command) setting(name, fallback string) string {
 
 func (c *command) say(to io.Writer, text string) { _, _ = io.WriteString(to, text) }
 
+// ask asks for a line that may be seen.
+func (c *command) ask(prompt string) (string, error) {
+	c.say(c.Err, prompt+": ")
+	return c.line()
+}
+
+func (c *command) line() (string, error) {
+	line, err := c.input.ReadString('\n')
+	if errors.Is(err, io.EOF) && line != "" {
+		err = nil
+	}
+	return strings.TrimRight(line, "\r\n"), err
+}
+
 // secret asks for a line without showing it on a terminal.
 func (c *command) secret(prompt string) (string, error) {
 	c.say(c.Err, prompt+": ")
@@ -211,9 +255,5 @@ func (c *command) secret(prompt string) (string, error) {
 		c.say(c.Err, "\n")
 		return string(typed), err
 	}
-	line, err := c.input.ReadString('\n')
-	if errors.Is(err, io.EOF) && line != "" {
-		err = nil
-	}
-	return strings.TrimRight(line, "\r\n"), err
+	return c.line()
 }

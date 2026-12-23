@@ -3,10 +3,12 @@ package app
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"math/big"
 	"net"
 	"net/http"
 	"net/netip"
@@ -24,6 +26,7 @@ import (
 	"github.com/bdumitrua/application-tracker-go/internal/dictionary"
 	"github.com/bdumitrua/application-tracker-go/internal/files"
 	"github.com/bdumitrua/application-tracker-go/internal/httpx"
+	"github.com/bdumitrua/application-tracker-go/internal/mailing"
 	"github.com/bdumitrua/application-tracker-go/internal/resume"
 	"github.com/bdumitrua/application-tracker-go/internal/settings"
 	"github.com/bdumitrua/application-tracker-go/internal/webui"
@@ -31,6 +34,9 @@ import (
 
 // passwordCost is the bcrypt cost of new passwords.
 const passwordCost = 12
+
+// mailingPeriod is how often the mailings are looked through: the shortest pause between two chats is 5 seconds.
+const mailingPeriod = 5 * time.Second
 
 // Config is what an instance needs besides its database.
 type Config struct {
@@ -46,6 +52,10 @@ type Config struct {
 	UI fs.FS
 	// Notifier sends the reminders; nil in an instance without a bot.
 	Notifier settings.Notifier
+	// Telegram posts the mailings as the Telegram users of the accounts; nil without the keys of the Telegram API.
+	Telegram mailing.Telegram
+	// Random replaces the source of random delays and orders, for tests.
+	Random mailing.Random
 	// PasswordCost replaces the bcrypt cost, for tests.
 	PasswordCost int
 }
@@ -53,6 +63,7 @@ type Config struct {
 // App is a running instance.
 type App struct {
 	Accounts *account.Service
+	Mailings *mailing.Service
 
 	config  Config
 	conn    *sql.DB
@@ -70,6 +81,9 @@ func New(config Config, conn *sql.DB) (*App, error) {
 	}
 	if config.PasswordCost == 0 {
 		config.PasswordCost = passwordCost
+	}
+	if config.Random == nil {
+		config.Random = randomBelow
 	}
 	config.PublicURL = strings.TrimSuffix(config.PublicURL, "/")
 	public, err := url.Parse(config.PublicURL)
@@ -107,10 +121,22 @@ func (a *App) routes() {
 
 	a.actions = action.New(a.conn, a.config.Now, a.files, a.config.Notifier, a.config.PublicURL)
 	a.actions.Routes(a.handle)
-	settings.New(a.conn, a.config.Notifier, a.actions.SettingsChanged).Routes(a.handle)
+	a.Mailings = mailing.New(a.conn, a.config.Now, a.files, a.config.Telegram, a.config.Notifier, a.config.Random)
+	a.Mailings.Routes(a.handle)
+	settings.New(a.conn, a.config.Notifier, a.actions.SettingsChanged, a.Mailings.SettingsChanged).Routes(a.handle)
 
 	a.mux.Handle("/", webui.New(a.config.UI))
 	a.mux.Handle("/api/", httpx.Handler(func(http.ResponseWriter, *http.Request) error { return httpx.ErrNotFound }))
+}
+
+// randomBelow returns a random number from 0 up to limit, limit excluded.
+func randomBelow(limit int64) int64 {
+	number, err := rand.Int(rand.Reader, big.NewInt(limit))
+	if err != nil {
+		// crypto/rand does not fail on the systems the tracker runs on
+		panic(err)
+	}
+	return number.Int64()
 }
 
 // Guarded returns the patterns of the routes that need a session, without the /api prefix.
@@ -137,11 +163,15 @@ func (a *App) Run(ctx context.Context) {
 	var jobs sync.WaitGroup
 	jobs.Go(func() { every(ctx, time.Hour, "drop expired sessions", a.Accounts.DropExpired) })
 	jobs.Go(func() { every(ctx, time.Minute, "send reminders", a.SendReminders) })
+	jobs.Go(func() { every(ctx, mailingPeriod, "send mailings", a.SendMailings) })
 	jobs.Wait()
 }
 
 // SendReminders sends the reminders that are due.
 func (a *App) SendReminders(ctx context.Context) error { return a.actions.SendDue(ctx) }
+
+// SendMailings plans and sends the posts of mailings that are due.
+func (a *App) SendMailings(ctx context.Context) error { return a.Mailings.SendDue(ctx) }
 
 // every runs a job now and then once a period until ctx ends. A failure is logged, and the next run tries again.
 func every(ctx context.Context, period time.Duration, name string, job func(ctx context.Context) error) {

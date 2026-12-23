@@ -24,7 +24,7 @@ MAIL-15 sends today (all mailings, `settings.timezone`) reached the daily limit 
 MAIL-16 a send not started within 10 minutes of its time (server was off) → logged «Пропущено: сервер был недоступен», never sent later; the next one follows the schedule
 MAIL-17 a paused mailing or chat sends nothing, and sends missed during the pause are not sent later; no future sends left in any chat (every «Один раз» done) → mailing «Завершена»
 MAIL-18 «Удалять предыдущий пост» on → the messages of that chat's previous successful send are deleted first; a failed delete is logged as a warning and the new post still goes
-MAIL-19 «Отправить сейчас» sends to all active chats of the mailing at once, with the pauses, the limit and the checks of MAIL-14..15
+MAIL-19 «Отправить сейчас» sends to all active chats of the mailing at once, with the pauses, the limit and the checks of MAIL-14..15; a chat whose send still waits gets no second one, so a repeated request changes nothing
 MAIL-20 «Отправить себе» posts to the account's «Избранное»; not logged, not counted in the daily limit
 MAIL-21 a send fails (no rights, slow mode, not a member, chat deleted) → log status «Ошибка» with a reason in Russian; the next chat still goes
 MAIL-22 Telegram asks to wait (FloodWait) ≤ 60 s → wait and retry once; longer → every send planned within that wait is logged «Пропущено: Telegram ограничил отправку на N мин»
@@ -34,6 +34,7 @@ MAIL-25 mailing card «Журнал», newest first: time, chat, status, link to
 MAIL-26 a mailing with log rows cannot be deleted (422 «В журнале рассылки есть записи, её можно только отправить в архив»), only archived; one without rows is deleted with its files after a confirm
 MAIL-27 «В архив» → the mailing sends nothing and moves to a collapsed «Архив (N)» below the list; «Вернуть из архива» brings it back paused
 MAIL-28 settings category «Рассылки»: jitter (default 15 min), pause between chats (default 30–120 s), daily limit (default 20 sends), error threshold (default 3)
+MAIL-29 the server stops while a post goes out → after the start the send is logged «Ошибка» «Сервер остановился во время отправки, пост мог выйти: проверьте чат» and not posted again; overlapping ticks post once
 
 ## How it works
 
@@ -50,10 +51,25 @@ MAIL-28 settings category «Рассылки»: jitter (default 15 min), pause b
 - Each chat stores its next planned wall-clock time and `next_send_at` (UTC
   plus jitter). Chats of one mailing with the same planned time share the
   jitter, so they become due on one tick; one dispatch tick of one mailing is
-  one batch (`batch_id`), and the MAIL-24 summary goes when its last pending
-  row finishes.
-- Every chat send is a row with its own run time, so a restart loses nothing;
-  a FloodWait ≤ 60 s moves that time instead of blocking the other sends.
+  one batch (`batch_id`), and the MAIL-24 summary goes when nothing of the
+  batch waits any more.
+- Every chat send is a row with its own run time, so a restart loses nothing.
+  The job looks every 5 seconds. Sends of one account go one by one, accounts
+  in parallel; a chat waits for the one before it in the batch, and the pause
+  counts from the end of that post, however long the upload took. A FloodWait
+  ≤ 60 s moves the run time of its row.
+- `attempted_at` is written before the post: a pending row that has it was
+  cut off (MAIL-29). A retry after a FloodWait posts only what did not go
+  out: in «Текст и файлы отдельно» the text is not repeated.
+- The files of a post are uploaded before its first message, so a failed
+  upload leaves no text without files.
+- The state of the Telegram account (`telegram_accounts`) is in the database,
+  the session only in `telegram/<user id>.session` of the data folder. Every
+  request opens the session anew, so a login from the command line counts at
+  once. `GET /telegram/account` asks Telegram when its last answer is older
+  than 10 minutes.
+- Telegram wants an access hash in every request about a channel; the hashes
+  come with the dialogs and are kept in `telegram/<user id>.chats.json`.
 - Out of scope (agreed): replies and DMs after a post, links to applications
   or resumes, analytics, pinning, several accounts, Telegram's own scheduled
   messages, editing a sent post, files as photos (always documents).
@@ -62,3 +78,7 @@ MAIL-28 settings category «Рассылки»: jitter (default 15 min), pause b
 
 - 2026-11-26 own account, client library, no resume link, archive rule:
   `decisions.md`.
+- 2026-12-23 a cut-off send is failed, not repeated: a double post in a public
+  channel is worse than a missed one (MAIL-29).
+- 2026-12-23 no lasting connection to Telegram: requests are rare, and two
+  processes (server, command line) share the session file.

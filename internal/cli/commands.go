@@ -13,6 +13,7 @@ import (
 
 	"github.com/bdumitrua/application-tracker-go/internal/account"
 	"github.com/bdumitrua/application-tracker-go/internal/search"
+	"github.com/bdumitrua/application-tracker-go/internal/telegram"
 	"github.com/bdumitrua/application-tracker-go/internal/version"
 )
 
@@ -139,6 +140,55 @@ func (c *command) newPassword() (string, error) {
 		return "", errMismatch
 	}
 	return password, nil
+}
+
+// telegram connects an account to a Telegram user, or disconnects it. A running server sees the change by itself.
+func (c *command) telegram(ctx context.Context, action, email string) error {
+	if action != "login" && action != "logout" {
+		return errUsage
+	}
+	instance, conn, err := c.open(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+	user, err := instance.Accounts.ByEmail(ctx, email)
+	if err != nil {
+		return err
+	}
+	users, err := c.telegramUsers()
+	if err != nil {
+		return err
+	}
+	if users == nil {
+		return errors.New("задайте TRACKER_TELEGRAM_API_ID и TRACKER_TELEGRAM_API_HASH, их выдаёт my.telegram.org")
+	}
+	if action == "logout" {
+		if err := users.Logout(ctx, user.ID); err != nil {
+			return err
+		}
+		if err := instance.Mailings.Disconnect(ctx, user.ID); err != nil {
+			return err
+		}
+		c.say(c.Err, "Аккаунт Telegram отключён\n")
+		return nil
+	}
+	c.say(c.Err, "Подключаюсь к Telegram…\n")
+	profile, err := users.Login(ctx, user.ID, telegram.Prompts{
+		Phone: func() (string, error) { return c.ask("Номер телефона Telegram") },
+		Code:  func() (string, error) { return c.secret("Код Telegram") },
+		Password: func() (string, error) {
+			return c.secret("Пароль двухфакторной аутентификации Telegram")
+		},
+	})
+	if err != nil {
+		return err
+	}
+	if err := instance.Mailings.Connect(ctx, user.ID, profile); err != nil {
+		return err
+	}
+	c.say(c.Err, "Аккаунт Telegram подключён\n")
+	return nil
 }
 
 func (c *command) healthcheck(ctx context.Context) error {

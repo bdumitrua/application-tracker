@@ -85,6 +85,20 @@ func Data(w http.ResponseWriter, status int, body any) error {
 	return nil
 }
 
+// Meta tells which part of a list a page holds.
+type Meta struct {
+	CurrentPage int64 `json:"current_page"`
+	LastPage    int64 `json:"last_page"`
+	PerPage     int64 `json:"per_page"`
+	Total       int64 `json:"total"`
+}
+
+// Page answers 200 with one page of a list.
+func Page(w http.ResponseWriter, items any, meta Meta) error {
+	write(w, http.StatusOK, map[string]any{"data": items, "meta": meta})
+	return nil
+}
+
 // NoContent answers 204.
 func NoContent(w http.ResponseWriter) error {
 	w.WriteHeader(http.StatusNoContent)

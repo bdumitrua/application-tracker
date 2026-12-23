@@ -21,6 +21,8 @@ func fill(t *testing.T, client *apptest.Client) {
 	addApplication(t, client, company, "Go", object{"resume_ids": []int64{resume}})
 	add(t, client, "/actions", interview(object{"application_id": 1}))
 	upload(t, client, "/actions/1/files", "a.txt", "a")
+	file := upload(t, client, "/mailing-files", "a.txt", "a")
+	add(t, client, "/mailings", daily(object{"send_mode": "files", "file_ids": []int64{file}}))
 }
 
 func TestAUTH_5_AnotherAccountsRecordIsNotFound(t *testing.T) {
@@ -30,6 +32,7 @@ func TestAUTH_5_AnotherAccountsRecordIsNotFound(t *testing.T) {
 	tables := []string{
 		"statuses", "sources", "custom_fields", "companies", "resumes", "resume_versions", "applications", "comments",
 		"actions", "resume_files", "action_files",
+		"mailings", "mailing_files", "mailing_chats", "mailing_sends",
 	}
 	count := func() string {
 		t.Helper()
@@ -69,7 +72,7 @@ func TestAUTH_6_ListsShowOnlyOwnRecords(t *testing.T) {
 	instance := apptest.New(t)
 	first, second := instance.SignedIn(t, owner), instance.SignedIn(t, "second@example.com")
 	fill(t, first)
-	for _, address := range []string{"/applications", "/companies", "/actions", "/applications?q=go", "/companies?q=альфа"} {
+	for _, address := range []string{"/applications", "/companies", "/actions", "/mailings", "/applications?q=go", "/companies?q=альфа"} {
 		wantIDs(t, second, address)
 	}
 	want(t, "calendar", show(t, second, "/actions/calendar?from=2026-01-01&to=2026-01-31"), "map[actions:[] projected:[]]")
@@ -97,6 +100,8 @@ func TestAUTH_7_PayloadsDoNotPointToAnotherAccount(t *testing.T) {
 		Want(t, http.StatusUnprocessableEntity).WantJSON(t, refusal("resume_ids.0", "Выбранное значение поля «Резюме» не существует."))
 	second.Post(t, "/actions", interview(object{"application_id": 1})).Want(t, http.StatusUnprocessableEntity).
 		WantJSON(t, refusal("application_id", "Выбранное значение поля «Отклик» не существует."))
+	second.Post(t, "/mailings", daily(object{"file_ids": []int{1}})).Want(t, http.StatusUnprocessableEntity).
+		WantJSON(t, refusal("file_ids", "Файл недоступен для этой рассылки"))
 	put(t, second, "/stages/reorder", object{"ids": []int{8, 1}}).Want(t, http.StatusNoContent)
 	want(t, "the first stage of the other account", lists(t, first).Statuses[0].ID, 1)
 }
