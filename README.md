@@ -11,6 +11,8 @@
 [![SQLite](https://img.shields.io/badge/SQLite-one_file-003B57?logo=sqlite&logoColor=white)](#how-it-is-built)
 [![License: MIT](https://img.shields.io/badge/license-MIT-7c6cf5)](LICENSE)
 
+**English** · [Русский](README.ru.md)
+
 [Install](#install) · [Features](#features) · [Backups and updates](docs/install.md) · [Telegram](docs/telegram.md)
 
 <img src="docs/images/board.webp" alt="The board: applications as cards in the columns of their stages">

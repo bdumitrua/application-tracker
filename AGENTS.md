@@ -211,5 +211,5 @@ Other people or agents may be working in this checkout at the same time.
 - Stack: one Go binary (API, scheduler, Telegram) with SQLite and an embedded React UI built by Vite;
   details in `.agents/memory/architecture.md`.
 - UI language: Russian.
-- Language overrides: none
+- Language overrides: `README.ru.md` is the Russian version of `README.md`; change both together.
 - Base branch: `main`
