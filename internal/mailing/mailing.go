@@ -71,6 +71,11 @@ type Chat struct {
 	handled        Slot
 }
 
+// isSamePlace tells whether two states of a chat post to the same chat and topic.
+func (c *Chat) isSamePlace(other *Chat) bool {
+	return c.PeerID == other.PeerID && same(c.TopicID, other.TopicID)
+}
+
 // Mailing is a mailing with its files and chats.
 type Mailing struct {
 	ID         int64        `json:"id"`

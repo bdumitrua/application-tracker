@@ -3,7 +3,9 @@ package app_test
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -160,5 +162,22 @@ func TestTheSessionCookieIsForHTTPSWhenTheInstanceIs(t *testing.T) {
 			strings.Contains(cookie, "Secure") != secure {
 			t.Errorf("%s: cookie = %s", address, cookie)
 		}
+	}
+}
+
+func TestAUTH_1_OnlySignInAndHealthAreOpen(t *testing.T) {
+	if got := apptest.New(t).App.Open(); !slices.Equal(got, []string{"POST /login", "GET /health"}) {
+		t.Fatalf("open routes = %q", got)
+	}
+}
+
+func TestAUTH_2_TheAddressOfTheInstanceIsNotAnotherSite(t *testing.T) {
+	env := apptest.New(t)
+	for origin, status := range map[string]int{apptest.PublicURL: http.StatusUnprocessableEntity, "http://other.test": http.StatusForbidden} {
+		// A proxy replaced the Host header, so only the settings tell what the address is
+		request := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/api/login", strings.NewReader(`{"email":"you@example.com","password":"wrong"}`))
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Origin", origin)
+		env.Guest().Send(t, request).Want(t, status)
 	}
 }

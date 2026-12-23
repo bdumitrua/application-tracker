@@ -12,6 +12,9 @@ import (
 	"time"
 
 	"github.com/gotd/td/bin"
+	"github.com/gotd/td/crypto"
+	"github.com/gotd/td/session"
+	"github.com/gotd/td/telegram/auth"
 	"github.com/gotd/td/tg"
 	"github.com/gotd/td/tgerr"
 
@@ -252,5 +255,58 @@ func TestMAIL_1_AMissingSessionCountsAsRevoked(t *testing.T) {
 	var refused *mailing.TelegramError
 	if !errors.As(err, &refused) || !refused.IsRevoked {
 		t.Fatalf("error = %v, want a revoked session", err)
+	}
+}
+
+func TestMAIL_29_AStoppedRequestIsNeverASuccess(t *testing.T) {
+	u, _ := usersOf(t, nil)
+	key, stored := (crypto.Key{1}).WithID(), &session.StorageMemory{}
+	saved := &session.Data{DC: 2, Addr: "127.0.0.1:1", AuthKey: key.Value[:], AuthKeyID: key.ID[:]}
+	if err := (&session.Loader{Storage: stored}).Save(context.Background(), saved); err != nil {
+		t.Fatal(err)
+	}
+	content, err := stored.LoadSession(context.Background())
+	if err := errors.Join(err, u.write(sessionName(1), content)); err != nil {
+		t.Fatal(err)
+	}
+	stopped, stop := context.WithCancel(context.Background())
+	stop()
+	isAsked := false
+	err = u.open(stopped, 1, func(context.Context, *tg.Client) error {
+		isAsked = true
+		return nil
+	})
+	if isAsked || !errors.Is(err, context.Canceled) {
+		t.Fatalf("asked = %v, error = %v, want the stop", isAsked, err)
+	}
+	u.connect = u.open
+	if err := u.Logout(stopped, 1); err == nil {
+		t.Fatal("a stopped logout succeeds")
+	}
+	if _, err := u.root.Stat(sessionName(1)); err != nil {
+		t.Fatalf("a stopped logout deleted the session: %v", err)
+	}
+}
+
+func TestMAIL_22_AFloodWaitEndsAnUpload(t *testing.T) {
+	u, _ := usersOf(t, func(request bin.Encoder) (bin.Encoder, error) {
+		if _, ok := request.(*tg.UploadSaveFilePartRequest); ok {
+			return nil, tgerr.New(420, "FLOOD_WAIT_300")
+		}
+		return nil, errors.New("unexpected request")
+	})
+	limited, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	file := mailing.Attachment{Name: "cv.txt", Size: 5, Content: strings.NewReader("hello")}
+	err := u.Send(limited, 1, mailing.Target{IsSelf: true}, []mailing.Message{{Files: []mailing.Attachment{file}}}, func([]int) error { return nil })
+	var refused *mailing.TelegramError
+	if !errors.As(err, &refused) || refused.Wait != 5*time.Minute {
+		t.Fatalf("error = %v, want a wait of 5 minutes", err)
+	}
+}
+
+func TestMAIL_2_AWrongTwoStepPasswordIsNamed(t *testing.T) {
+	if err := explain(refusal(fmt.Errorf("callback: %w", auth.ErrPasswordInvalid))); !errors.Is(err, errWrongPassword) {
+		t.Fatalf("error = %v", err)
 	}
 }

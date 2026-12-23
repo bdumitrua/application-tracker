@@ -72,6 +72,7 @@ type App struct {
 	auth    *account.HTTP
 	mux     *http.ServeMux
 	guarded []string
+	opened  []string
 }
 
 // New builds an instance over an open database.
@@ -142,6 +143,9 @@ func randomBelow(limit int64) int64 {
 // Guarded returns the patterns of the routes that need a session, without the /api prefix.
 func (a *App) Guarded() []string { return slices.Clone(a.guarded) }
 
+// Open returns the patterns of the routes that need no session.
+func (a *App) Open() []string { return slices.Clone(a.opened) }
+
 // handle mounts an API route for signed-in accounts.
 func (a *App) handle(pattern string, handler httpx.Handler) {
 	a.guarded = append(a.guarded, pattern)
@@ -150,6 +154,7 @@ func (a *App) handle(pattern string, handler httpx.Handler) {
 
 // open mounts an API route anyone may call.
 func (a *App) open(pattern string, handler httpx.Handler) {
+	a.opened = append(a.opened, pattern)
 	a.mount(pattern, handler)
 }
 
@@ -163,14 +168,20 @@ func (a *App) Run(ctx context.Context) {
 	var jobs sync.WaitGroup
 	jobs.Go(func() { every(ctx, time.Hour, "drop expired sessions", a.Accounts.DropExpired) })
 	jobs.Go(func() { every(ctx, time.Minute, "send reminders", a.SendReminders) })
-	jobs.Go(func() { every(ctx, mailingPeriod, "send mailings", a.SendMailings) })
+	jobs.Go(func() {
+		var sending sync.WaitGroup
+		every(ctx, mailingPeriod, "send mailings", func(ctx context.Context) error {
+			return a.Mailings.Begin(ctx, &sending, func(err error) { slog.Error("job failed", "job", "send mailings", "error", err) })
+		})
+		sending.Wait()
+	})
 	jobs.Wait()
 }
 
 // SendReminders sends the reminders that are due.
 func (a *App) SendReminders(ctx context.Context) error { return a.actions.SendDue(ctx) }
 
-// SendMailings plans and sends the posts of mailings that are due.
+// SendMailings plans and sends the posts of mailings that are due, and returns when they are out.
 func (a *App) SendMailings(ctx context.Context) error { return a.Mailings.SendDue(ctx) }
 
 // every runs a job now and then once a period until ctx ends. A failure is logged, and the next run tries again.
@@ -193,6 +204,12 @@ func every(ctx context.Context, period time.Duration, name string, job func(ctx 
 func (a *App) Handler() http.Handler {
 	// A write a browser sends on behalf of another site is refused by its Sec-Fetch-Site or Origin header
 	guard := http.NewCrossOriginProtection()
+	// Behind a proxy that changes the Host header the address in the browser is known only from the settings
+	if public, err := url.Parse(a.config.PublicURL); err == nil {
+		if err := guard.AddTrustedOrigin(public.Scheme + "://" + public.Host); err != nil {
+			slog.Warn("the public address is not an origin", "error", err)
+		}
+	}
 	guard.SetDenyHandler(httpx.Handler(func(http.ResponseWriter, *http.Request) error {
 		return &httpx.Error{Status: http.StatusForbidden, Message: "Запрос с другого сайта отклонён"}
 	}))

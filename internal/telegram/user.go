@@ -3,6 +3,7 @@ package telegram
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
@@ -72,7 +73,36 @@ func (u *Users) open(ctx context.Context, userID int64, work func(ctx context.Co
 		return fmt.Errorf("read a Telegram session: %w", err)
 	}
 	client := u.client(&sessionFile{users: u, name: sessionName(userID), known: stored})
-	return client.Run(ctx, func(ctx context.Context) error { return work(ctx, client.API()) })
+	return run(ctx, client, func(ctx context.Context) error { return work(ctx, client.API()) })
+}
+
+// run connects a client and does work through it. The library returns nil once ctx has ended, even when work failed or
+// never began: such a result must not look like a success. The connection has its own, shorter limit.
+func run(ctx context.Context, client *telegram.Client, work func(ctx context.Context) error) error {
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	connecting := time.AfterFunc(connectTimeout, func() { stop(errOutOfReach) })
+	defer connecting.Stop()
+	var failure error
+	isDone := false
+	err := client.Run(ctx, func(ctx context.Context) error {
+		connecting.Stop()
+		failure = work(ctx)
+		isDone = failure == nil
+		return failure
+	})
+	switch {
+	case isDone:
+		return nil
+	case err != nil:
+		return err
+	case failure != nil:
+		return failure
+	case ctx.Err() != nil:
+		return context.Cause(ctx)
+	default:
+		return errors.New("the connection to Telegram was closed")
+	}
 }
 
 // request runs work as the Telegram user of an account and names what Telegram refused.
@@ -126,7 +156,7 @@ var _ session.Storage = (*sessionFile)(nil)
 
 // write replaces a file at once: a stop in between leaves the old one. Only this user may read it.
 func (u *Users) write(name string, data []byte) error {
-	draft := fmt.Sprintf("%s.%d.new", name, os.Getpid())
+	draft := name + "." + rand.Text() + ".new"
 	if err := errors.Join(u.root.WriteFile(draft, data, 0o600), u.root.Rename(draft, name)); err != nil {
 		return fmt.Errorf("save a Telegram session: %w", err)
 	}

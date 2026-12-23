@@ -107,6 +107,9 @@ func (f field) read(in *httpx.Input, key string) any {
 	case "text":
 		return in.Text(key, f.name, httpx.MaxText)
 	case "url":
+		if in.Text(key, f.name, httpx.MaxLine) == nil {
+			return nil
+		}
 		if address := in.URL(key, f.name); address != nil {
 			return link.Clean(*address)
 		}

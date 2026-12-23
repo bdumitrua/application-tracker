@@ -10,9 +10,12 @@ import (
 	"mime"
 	"net/http"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 
 	"github.com/gotd/td/telegram/uploader"
 	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
 
 	"github.com/bdumitrua/application-tracker-go/internal/mailing"
 )
@@ -58,7 +61,11 @@ func upload(ctx context.Context, api *tg.Client, peer tg.InputPeerClass, files [
 		if err != nil {
 			return nil, err
 		}
-		content, err := uploader.NewUploader(api).Upload(ctx, uploader.NewUpload(file.Name, file.Content, file.Size))
+		parts := &partsClient{Client: api}
+		content, err := uploader.NewUploader(parts).Upload(ctx, uploader.NewUpload(file.Name, file.Content, file.Size))
+		if wait := parts.wait.Load(); wait != nil {
+			return nil, wait
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -79,6 +86,30 @@ func upload(ctx context.Context, api *tg.Client, peer tg.InputPeerClass, files [
 		}
 	}
 	return found, nil
+}
+
+// partsClient ends an upload at a flood wait: the uploader of the library would sleep through it, however long it is.
+type partsClient struct {
+	*tg.Client
+	wait atomic.Pointer[tgerr.Error]
+}
+
+// UploadSaveFilePart sends a part of a small file.
+func (c *partsClient) UploadSaveFilePart(ctx context.Context, request *tg.UploadSaveFilePartRequest) (bool, error) {
+	return c.stop(c.Client.UploadSaveFilePart(ctx, request))
+}
+
+// UploadSaveBigFilePart sends a part of a big file.
+func (c *partsClient) UploadSaveBigFilePart(ctx context.Context, request *tg.UploadSaveBigFilePartRequest) (bool, error) {
+	return c.stop(c.Client.UploadSaveBigFilePart(ctx, request))
+}
+
+func (c *partsClient) stop(isSaved bool, err error) (bool, error) {
+	if refused, ok := tgerr.As(err); ok && strings.Contains(refused.Type, "WAIT") {
+		c.wait.Store(refused)
+		return false, errors.New("telegram asked to wait")
+	}
+	return isSaved, err
 }
 
 func documentOf(stored tg.MessageMediaClass) (tg.InputMediaClass, error) {

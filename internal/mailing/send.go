@@ -211,20 +211,34 @@ func (s *Service) sendSelf(w http.ResponseWriter, r *http.Request) error {
 	return httpx.NoContent(w)
 }
 
-// SendDue plans the sends whose time has come and sends the ones that wait. It runs every few seconds. The posts of one
-// account go one by one, the accounts do not wait for each other.
-func (s *Service) SendDue(ctx context.Context) error {
-	failures := []error{s.dispatch(ctx)}
+// Begin plans the sends whose time has come and starts to send the ones that wait. It runs every few seconds and does
+// not wait for the posts: a slow one must not make the others late. The posts of one account go one by one.
+func (s *Service) Begin(ctx context.Context, working *sync.WaitGroup, failed func(err error)) error {
+	planning := s.dispatch(ctx)
 	accounts, err := db.IDs(ctx, s.conn, `SELECT user_id FROM mailing_sends WHERE status = 'pending'
 		UNION SELECT user_id FROM mailing_sends WHERE is_unreported = 1`)
-	failures = append(failures, err)
-	results := make([]error, len(accounts))
-	var working sync.WaitGroup
-	for i, userID := range accounts {
-		working.Go(func() { results[i] = s.sendWaiting(ctx, userID) })
+	for _, userID := range accounts {
+		working.Go(func() {
+			if err := s.sendWaiting(ctx, userID); err != nil {
+				failed(err)
+			}
+		})
 	}
+	return errors.Join(planning, err)
+}
+
+// SendDue does what Begin does and waits until the posts are out.
+func (s *Service) SendDue(ctx context.Context) error {
+	var working sync.WaitGroup
+	var lock sync.Mutex
+	var failures []error
+	err := s.Begin(ctx, &working, func(err error) {
+		lock.Lock()
+		defer lock.Unlock()
+		failures = append(failures, err)
+	})
 	working.Wait()
-	return errors.Join(append(failures, results...)...)
+	return errors.Join(append(failures, err)...)
 }
 
 func (s *Service) sendWaiting(ctx context.Context, userID int64) error {
@@ -468,7 +482,7 @@ func (s *Service) finish(ctx context.Context, tx *sql.Tx, a *attempt, wasTried b
 		return err
 	}
 	status, _ := a.record["status"].(string)
-	index := slices.IndexFunc(fresh.Chats, func(chat *Chat) bool { return a.chat != nil && chat.ID == a.chat.ID && chat.PeerID == a.chat.PeerID })
+	index := slices.IndexFunc(fresh.Chats, func(chat *Chat) bool { return a.chat != nil && chat.ID == a.chat.ID && chat.isSamePlace(a.chat) })
 	if index >= 0 && (status == "sent" || status == "failed") {
 		if err := s.finishChat(ctx, tx, a, fresh.Chats[index], status); err != nil {
 			return err

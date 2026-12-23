@@ -3,6 +3,8 @@ package mailing
 import (
 	"slices"
 	"time"
+
+	"github.com/bdumitrua/application-tracker-go/internal/settings"
 )
 
 // ScheduleType tells how a schedule repeats.
@@ -32,12 +34,9 @@ type Schedule struct {
 // time zone, only the moment it stands for does.
 type Slot string
 
-const slotLayout = "2006-01-02 15:04"
-
 // In is the moment of a slot in a time zone.
 func (s Slot) In(zone *time.Location) time.Time {
-	moment, _ := time.ParseInLocation(slotLayout, string(s), zone)
-	return moment
+	return settings.Moment(string(s), zone)
 }
 
 func (s Schedule) slot(day time.Time) Slot { return Slot(day.Format(time.DateOnly) + " " + s.Time) }

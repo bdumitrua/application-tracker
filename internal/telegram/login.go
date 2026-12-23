@@ -17,8 +17,9 @@ import (
 const connectTimeout = 30 * time.Second
 
 var (
-	errOutOfReach = errors.New("telegram недоступен, попробуйте позже")
-	errNoUser     = errors.New("на этом номере нет аккаунта Telegram")
+	errOutOfReach    = errors.New("telegram недоступен, попробуйте позже")
+	errNoUser        = errors.New("на этом номере нет аккаунта Telegram")
+	errWrongPassword = errors.New("неверный пароль двухфакторной аутентификации")
 )
 
 // Prompts ask the person who signs in.
@@ -49,11 +50,7 @@ func (u *Users) Login(ctx context.Context, userID int64, prompts Prompts) (*mail
 
 	storage := &session.StorageMemory{}
 	client := u.client(storage)
-	ctx, stop := context.WithCancelCause(ctx)
-	defer stop(nil)
-	connecting := time.AfterFunc(connectTimeout, func() { stop(errOutOfReach) })
-	err = client.Run(ctx, func(ctx context.Context) (err error) {
-		connecting.Stop()
+	err = run(ctx, client, func(ctx context.Context) (err error) {
 		if err := auth.NewFlow(person{prompts}, auth.SendCodeOptions{}).Run(ctx, client.Auth()); err != nil {
 			return err
 		}
@@ -61,9 +58,6 @@ func (u *Users) Login(ctx context.Context, userID int64, prompts Prompts) (*mail
 		return err
 	})
 	if err != nil {
-		if errors.Is(context.Cause(ctx), errOutOfReach) {
-			return nil, errOutOfReach
-		}
 		return nil, explain(refusal(err))
 	}
 	signed, err := storage.LoadSession(ctx)
@@ -98,6 +92,9 @@ func explain(err error) error {
 	if err == nil || errors.Is(err, errNoUser) {
 		return err
 	}
+	if errors.Is(err, auth.ErrPasswordInvalid) {
+		return errWrongPassword
+	}
 	var refused *mailing.TelegramError
 	if !errors.As(err, &refused) {
 		if errors.Is(err, context.DeadlineExceeded) {
@@ -113,7 +110,7 @@ func explain(err error) error {
 	case "PHONE_CODE_EXPIRED":
 		return errors.New("код устарел, войдите ещё раз")
 	case "PASSWORD_HASH_INVALID":
-		return errors.New("неверный пароль двухфакторной аутентификации")
+		return errWrongPassword
 	case "API_ID_INVALID":
 		return errors.New("telegram не принял TRACKER_TELEGRAM_API_ID и TRACKER_TELEGRAM_API_HASH")
 	}

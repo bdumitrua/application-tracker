@@ -312,3 +312,63 @@ func TestSET_2_ANewTimezoneMovesTheWaitingReminders(t *testing.T) {
 	}
 	want(t, "messages at 18:00 in Tbilisi", len(recorder.sent), 1)
 }
+
+func TestSET_2_ANewAllDayTimeMovesTheWaitingReminders(t *testing.T) {
+	recorder := &bot{}
+	instance := apptest.New(t, withBot(recorder))
+	client := instance.SignedIn(t, owner)
+	put(t, client, "/settings", object{"telegram_chat_id": "100"}).Want(t, http.StatusOK)
+	add(t, client, "/actions", object{"type": "other", "title": "Без времени", "date": "2026-01-05", "reminders": []object{{"offset_minutes": 0}}})
+	add(t, client, "/actions", object{"type": "other", "title": "Завтра", "date": "2026-01-06", "reminders": []object{{"offset_minutes": 0}}})
+	put(t, client, "/settings", object{"all_day_reminder_time": "09:00"}).Want(t, http.StatusOK)
+	instance.Clock.Add(21 * time.Hour)
+	if err := instance.App.SendReminders(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	want(t, "messages at 09:00", len(recorder.sent), 1)
+}
+
+// stopping ends the job right after a message is out, as a stop of the server may.
+type stopping struct {
+	bot
+	stop func()
+}
+
+func (s *stopping) Send(ctx context.Context, chatID, text string) error {
+	err := s.bot.Send(ctx, chatID, text)
+	s.stop()
+	return err
+}
+
+func TestACT_8_AReminderSentDuringAStopIsNotRepeated(t *testing.T) {
+	ctx, stop := context.WithCancel(context.Background())
+	recorder := &stopping{stop: stop}
+	instance := apptest.New(t, func(config *app.Config) { config.Notifier = recorder })
+	client := instance.SignedIn(t, owner)
+	put(t, client, "/settings", object{"telegram_chat_id": "100"}).Want(t, http.StatusOK)
+	add(t, client, "/actions", interview(object{"date": "2026-01-05", "time": "13:00", "reminders": []object{{"offset_minutes": 0}}}))
+	instance.Clock.Add(time.Hour)
+	_ = instance.App.SendReminders(ctx)
+	if err := instance.App.SendReminders(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	want(t, "messages", len(recorder.sent), 1)
+}
+
+func TestACT_10_TheThirdTryStillSends(t *testing.T) {
+	recorder := &bot{err: errors.New("no network")}
+	instance := apptest.New(t, withBot(recorder))
+	client := instance.SignedIn(t, owner)
+	put(t, client, "/settings", object{"telegram_chat_id": "100"}).Want(t, http.StatusOK)
+	add(t, client, "/actions", interview(object{"date": "2026-01-05", "time": "13:00", "reminders": []object{{"offset_minutes": 0}}}))
+	instance.Clock.Add(time.Hour)
+	for try := range 3 {
+		if try == 2 {
+			recorder.err = nil
+		}
+		if err := instance.App.SendReminders(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want(t, "messages", len(recorder.sent), 1)
+}

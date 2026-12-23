@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -529,4 +530,70 @@ func TestAUTH_12_EachAccountPostsThroughItsOwnSession(t *testing.T) {
 	m.tick(t, 24*time.Hour)
 	slices.Sort(m.telegram.posts)
 	m.wantPosts(t, "1 1/0: Привет!", "1 1/0: Привет!", "2 1/0: Привет!")
+}
+
+func TestMAIL_13_ASlowAccountDoesNotHoldTheOthers(t *testing.T) {
+	m := newMailer(t)
+	second := m.connect(t, "second@example.com")
+	slow, other := add(t, m.Client, "/mailings", daily(nil)), add(t, second, "/mailings", daily(nil))
+	began, release := make(chan struct{}), make(chan struct{})
+	var isHeld atomic.Bool
+	m.telegram.during = func() {
+		if isHeld.CompareAndSwap(false, true) {
+			close(began)
+			<-release
+		}
+	}
+	var working sync.WaitGroup
+	begin := func() {
+		t.Helper()
+		if err := m.App.Mailings.Begin(context.Background(), &working, func(err error) { t.Error(err) }); err != nil {
+			t.Error(err)
+		}
+	}
+	m.sendNow(t, slow, 1)
+	begin()
+	<-began
+	second.Post(t, mailingPath(other, "/send-now"), nil).Want(t, http.StatusAccepted)
+	begin()
+	isSent := false
+	for deadline := time.Now().Add(5 * time.Second); !isSent && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		var rows []object
+		second.Get(t, mailingPath(other, "/sends")).Want(t, http.StatusOK).Into(t, &rows)
+		isSent = len(rows) == 1 && rows[0]["status"] == "sent"
+	}
+	close(release)
+	working.Wait()
+	if !isSent {
+		t.Fatal("the second account waited for the first")
+	}
+}
+
+func TestMAIL_18_PostsOfAnotherPlaceAreNotDeleted(t *testing.T) {
+	place := func(peer string, topic int) object {
+		return daily(object{"chats": []object{chat(peer, object{"id": 1, "type": "forum", "topic_id": topic, "topic_title": "Тема", "delete_previous": true})}})
+	}
+	for name, next := range map[string]object{"another chat": place("2", 55), "another topic": place("1", 56)} {
+		for _, isDuringASend := range []bool{false, true} {
+			t.Run(fmt.Sprint(name, isDuringASend), func(t *testing.T) {
+				m := newMailer(t)
+				first := place("1", 55)
+				delete(first["chats"].([]object)[0], "id")
+				id := add(t, m.Client, "/mailings", first)
+				edit := func() { put(t, m.Client, mailingPath(id, ""), next).Want(t, http.StatusOK) }
+				if isDuringASend {
+					m.telegram.during = func() { m.telegram.during = nil; edit() }
+				}
+				m.sendNow(t, id, 1)
+				m.tick(t, time.Second)
+				if !isDuringASend {
+					edit()
+				}
+				m.sendNow(t, id, 1)
+				m.tick(t, 5*time.Minute)
+				want(t, "deleted posts", m.telegram.deleted, "[]")
+				want(t, "number of posts", len(m.telegram.posts), 2)
+			})
+		}
+	}
 }

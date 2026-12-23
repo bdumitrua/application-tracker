@@ -90,8 +90,11 @@ func (s *Service) fields(ctx context.Context, conn db.Querier) ([]*Field, error)
 			if err := rows.Scan(&option.ID, &fieldID, &option.Label, &option.Position); err != nil {
 				return err
 			}
-			options[option.ID] = option
-			byID[fieldID].Options = append(byID[fieldID].Options, option)
+			// A field saved since the first query is not in the list yet
+			if field := byID[fieldID]; field != nil {
+				options[option.ID] = option
+				field.Options = append(field.Options, option)
+			}
 			return nil
 		})
 	if err != nil {

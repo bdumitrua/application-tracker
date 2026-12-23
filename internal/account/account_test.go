@@ -139,3 +139,33 @@ func TestAPasswordHashedByLaravelStillWorks(t *testing.T) {
 		t.Fatalf("sign in: %v", err)
 	}
 }
+
+func TestAUTH_16_ASignInDuringAPasswordChangeGetsNoSession(t *testing.T) {
+	accounts, conn := open(t)
+	ctx := context.Background()
+	if _, err := accounts.Create(ctx, "you@example.com", "12345678"); err != nil {
+		t.Fatal(err)
+	}
+	// A slow hash: the password changes while it is being checked
+	slow, err := bcrypt.GenerateFromPassword([]byte("old password"), bcrypt.DefaultCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(ctx, `UPDATE users SET password_hash = ?`, string(slow)); err != nil {
+		t.Fatal(err)
+	}
+	signedIn := make(chan string)
+	go func() {
+		token, _, _ := accounts.SignIn(ctx, "you@example.com", "old password", "192.0.2.1")
+		signedIn <- token
+	}()
+	time.Sleep(20 * time.Millisecond)
+	if err := accounts.SetPassword(ctx, "you@example.com", "new password"); err != nil {
+		t.Fatal(err)
+	}
+	if token := <-signedIn; token != "" {
+		if _, _, err := accounts.BySession(ctx, token); err == nil {
+			t.Fatal("the old password started a session that outlives it")
+		}
+	}
+}

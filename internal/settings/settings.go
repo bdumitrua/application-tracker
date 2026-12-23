@@ -106,3 +106,17 @@ func (s *Settings) Today(now time.Time) time.Time {
 	year, month, day := now.In(s.Location()).Date()
 	return time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
 }
+
+const momentLayout = "2006-01-02 15:04"
+
+// Moment is when the clocks of a time zone show a wall-clock time "2006-01-02 15:04". A time the clocks skip in spring
+// moves forward by the skipped hour, as people expect: 02:30 becomes 03:30.
+func Moment(wall string, zone *time.Location) time.Time {
+	moment, err := time.ParseInLocation(momentLayout, wall, zone)
+	if err != nil || moment.Format(momentLayout) == wall {
+		return moment
+	}
+	_, before := moment.Add(-12 * time.Hour).Zone()
+	skipped, _ := time.Parse(momentLayout, wall)
+	return skipped.Add(-time.Duration(before) * time.Second).In(zone)
+}

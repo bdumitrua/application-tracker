@@ -46,6 +46,14 @@ func TestRES_1_SaveAddsAVersionOnlyWhenTheContentDiffers(t *testing.T) {
 	var same object
 	client.Post(t, "/resumes/1/versions", content).Want(t, http.StatusOK).Into(t, &same)
 	want(t, "the version after a save without changes", fmt.Sprint(same["number"], same["note"]), "2Первая")
+	for key, value := range map[string]string{"url": "https://example.com/other", "text": "Другой опыт"} {
+		other := apptest.New(t).SignedIn(t, owner)
+		first := object{"name": "Go", "url": "https://example.com/cv", "text": "Опыт", "note": nil, "file_ids": []int64{}}
+		other.Post(t, "/resumes", object{"name": "Go"}).Want(t, http.StatusCreated)
+		other.Post(t, "/resumes/1/versions", first).Want(t, http.StatusCreated)
+		first[key] = value
+		other.Post(t, "/resumes/1/versions", first).Want(t, http.StatusCreated)
+	}
 	content["file_ids"] = []int64{}
 	client.Post(t, "/resumes/1/versions", content).Want(t, http.StatusCreated)
 	wantIDs(t, client, "/resumes/1/versions", 3, 2, 1)

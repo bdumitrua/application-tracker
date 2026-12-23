@@ -58,6 +58,12 @@ func TestAUTH_8_NamesAreUniquePerAccountIgnoringCase(t *testing.T) {
 	taken := refusal("name", "Такое значение поля «Название» уже существует.")
 	first.Post(t, "/sources", map[string]any{"name": "ХАБР карьера"}).Want(t, http.StatusUnprocessableEntity).WantJSON(t, taken)
 	first.Post(t, "/stages", map[string]any{"name": "оффер", "color": "blue"}).Want(t, http.StatusUnprocessableEntity).WantJSON(t, taken)
+	field := map[string]any{"name": "Стек", "type": "url", "scope": "application"}
+	first.Post(t, "/custom-fields", field).Want(t, http.StatusCreated)
+	field["name"] = "СТЕК"
+	first.Post(t, "/custom-fields", field).Want(t, http.StatusUnprocessableEntity).WantJSON(t, taken)
+	first.Post(t, "/resumes", map[string]any{"name": "Основное"}).Want(t, http.StatusCreated)
+	first.Post(t, "/resumes", map[string]any{"name": "основное"}).Want(t, http.StatusUnprocessableEntity)
 	first.Post(t, "/sources", map[string]any{"name": "Форум"}).Want(t, http.StatusCreated)
 	second.Post(t, "/sources", map[string]any{"name": "Форум"}).Want(t, http.StatusCreated)
 	// The same row may keep its name in another case

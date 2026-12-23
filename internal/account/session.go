@@ -57,11 +57,15 @@ func (s *Service) SignIn(ctx context.Context, email, password, ip string) (strin
 
 	token := rand.Text() + rand.Text()
 	now := s.now()
-	_, err = s.conn.ExecContext(ctx,
-		`INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at) VALUES (?, ?, ?, ?, ?)`,
-		hashToken(token), id, db.Time(now), db.Time(now), db.Time(now.Add(SessionLife)))
+	// The password may have changed during the check, which ended the sessions: then none begins with the old one
+	started, err := s.conn.ExecContext(ctx, `INSERT INTO sessions (token_hash, user_id, created_at, last_used_at, expires_at)
+		SELECT ?, id, ?, ?, ? FROM users WHERE id = ? AND password_hash = ?`,
+		hashToken(token), db.Time(now), db.Time(now), db.Time(now.Add(SessionLife)), id, hash)
 	if err != nil {
 		return "", User{}, fmt.Errorf("start a session: %w", err)
+	}
+	if count, err := started.RowsAffected(); err != nil || count == 0 {
+		return "", User{}, errCredentials
 	}
 	return token, User{ID: id, Email: email}, nil
 }

@@ -42,7 +42,7 @@ func scheduleOf(s *settings.Settings) schedule { return schedule{s.Location(), s
 func (s schedule) fireAt(date, clock *string, reminder *Reminder) *string {
 	var moment time.Time
 	if reminder.At != nil {
-		moment, _ = time.ParseInLocation(momentLayout, *reminder.At, s.zone)
+		moment = settings.Moment(*reminder.At, s.zone)
 	} else {
 		if date == nil {
 			return nil
@@ -50,7 +50,7 @@ func (s schedule) fireAt(date, clock *string, reminder *Reminder) *string {
 		if clock == nil {
 			clock = &s.allDayTime
 		}
-		moment, _ = time.ParseInLocation(momentLayout, *date+" "+*clock, s.zone)
+		moment = settings.Moment(*date+" "+*clock, s.zone)
 		offset := int(*reminder.OffsetMinutes)
 		moment = moment.AddDate(0, 0, -(offset / minutesPerDay)).Add(-time.Duration(offset%minutesPerDay) * time.Minute)
 	}
@@ -162,7 +162,8 @@ func (s *Service) send(ctx context.Context, id int64) error {
 	if s.notifier == nil || owner.TelegramChatID == nil {
 		return db.Update(ctx, s.conn, "action_reminders", id, map[string]any{"skipped_at": now})
 	}
-	found, err := load(ctx, s.conn, userID, `actions.id = ?`, []any{actionID})
+	// It may have been closed while the reminders before it were going out
+	found, err := load(ctx, s.conn, userID, `actions.id = ? AND `+open, []any{actionID})
 	if err != nil || len(found) == 0 {
 		return err
 	}
@@ -179,5 +180,6 @@ func (s *Service) send(ctx context.Context, id int64) error {
 		slog.ErrorContext(ctx, "reminder failed", "reminder", id)
 		return db.Update(ctx, s.conn, "action_reminders", id, map[string]any{"failed_at": now})
 	}
-	return db.Update(ctx, s.conn, "action_reminders", id, map[string]any{"sent_at": now})
+	// The message is out: this is written even when the server stops now, or it would go out again
+	return db.Update(context.WithoutCancel(ctx), s.conn, "action_reminders", id, map[string]any{"sent_at": now})
 }
