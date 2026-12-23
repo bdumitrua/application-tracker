@@ -49,13 +49,20 @@ function fallbackMessage(status: number): string {
   return "Что-то пошло не так. Попробуйте ещё раз";
 }
 
+/** A 503 of this API says what is wrong with Telegram; other 5xx are not worded for the user */
+function isWorded(status: number): boolean {
+  return status < 500 || status === 503;
+}
+
 async function toError(response: Response): Promise<ApiError> {
   const body: unknown = await response.json().catch(() => null);
   if (!isRecord(body)) {
     return new ApiError(fallbackMessage(response.status), response.status);
   }
   const message =
-    typeof body.message === "string" && body.message && response.status < 500
+    typeof body.message === "string" &&
+    body.message &&
+    isWorded(response.status)
       ? body.message
       : fallbackMessage(response.status);
   const fieldErrors: Record<string, string[]> = {};

@@ -6,7 +6,7 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import { api } from "./api";
-import { applyMove, type MoveTarget } from "./board";
+import { applyMove, placeOf, type MoveTarget } from "./board";
 import {
   companyApiQuery,
   type CompanyFilters,
@@ -72,6 +72,16 @@ function invalidateAll(client: QueryClient): void {
   void client.invalidateQueries({ queryKey: ["action"] });
 }
 
+/** The answer to a write is the current record: an editor may open over it without another request */
+function storeRecord<T>(
+  client: QueryClient,
+  queryKey: readonly unknown[],
+  record: T,
+): void {
+  invalidateAll(client);
+  client.setQueryData<T>(queryKey, record);
+}
+
 export function useDictionaries() {
   return useQuery({
     queryKey: keys.dictionaries,
@@ -103,10 +113,8 @@ export function useSaveApplication(id: number | null) {
       id === null
         ? api.post<Application>("/applications", input)
         : api.put<Application>(`/applications/${id}`, input),
-    onSuccess: (application) => {
-      client.setQueryData(keys.application(application.id), application);
-      invalidateAll(client);
-    },
+    onSuccess: (application) =>
+      storeRecord(client, keys.application(application.id), application),
   });
 }
 
@@ -121,9 +129,17 @@ export function useDeleteApplication() {
   });
 }
 
+const MOVE_KEY = ["move-application"];
+
 export function useMoveApplication() {
   const client = useQueryClient();
+  const moveInLists = (move: MoveTarget & { id: number }) =>
+    client.setQueriesData<ApplicationListItem[]>(
+      { queryKey: keys.applications },
+      (list) => list && applyMove(list, move),
+    );
   return useMutation({
+    mutationKey: MOVE_KEY,
     mutationFn: ({ id, statusId, serverIndex }: MoveTarget & { id: number }) =>
       api.patch<ApplicationListItem>(`/applications/${id}/move`, {
         status_id: statusId,
@@ -131,14 +147,21 @@ export function useMoveApplication() {
       }),
     onMutate: async (move) => {
       await client.cancelQueries({ queryKey: keys.applications });
-      client.setQueriesData<ApplicationListItem[]>(
-        { queryKey: keys.applications },
-        (list) => list && applyMove(list, move),
-      );
+      const from = client
+        .getQueriesData<ApplicationListItem[]>({ queryKey: keys.applications })
+        .map(([, list]) => list && placeOf(list, move.id))
+        .find(Boolean);
+      moveInLists(move);
+      return from;
+    },
+    onError: (_, { id }, from) => {
+      if (from) moveInLists({ id, ...from });
     },
     onSettled: (_, __, { id }) => {
-      invalidateAll(client);
       void client.invalidateQueries({ queryKey: keys.application(id) });
+      // a list read while another move is on its way would throw that card back
+      if (client.isMutating({ mutationKey: MOVE_KEY }) === 1)
+        invalidateAll(client);
     },
   });
 }
@@ -268,10 +291,8 @@ export function useSaveCompany(id: number | null) {
       id === null
         ? api.post<Company>("/companies", input)
         : api.put<Company>(`/companies/${id}`, input),
-    onSuccess: (company) => {
-      client.setQueryData(keys.company(company.id), company);
-      invalidateAll(client);
-    },
+    onSuccess: (company) =>
+      storeRecord(client, keys.company(company.id), company),
   });
 }
 
@@ -322,10 +343,7 @@ export function useSaveAction(id: number | null) {
       id === null
         ? api.post<Action>("/actions", input)
         : api.put<Action>(`/actions/${id}`, input),
-    onSuccess: (action) => {
-      client.setQueryData(keys.action(action.id), action);
-      invalidateAll(client);
-    },
+    onSuccess: (action) => storeRecord(client, keys.action(action.id), action),
   });
 }
 
@@ -369,10 +387,8 @@ export function useSetActionProgress() {
   return useMutation({
     mutationFn: ({ id, progress }: { id: number; progress: ActionProgress }) =>
       api.patch<ProgressResult>(`/actions/${id}/progress`, { progress }),
-    onSuccess: ({ action }) => {
-      client.setQueryData(keys.action(action.id), action);
-      invalidateAll(client);
-    },
+    onSuccess: ({ action }) =>
+      storeRecord(client, keys.action(action.id), action),
   });
 }
 
@@ -408,10 +424,8 @@ export function useImportHhVacancy() {
   return useMutation({
     mutationFn: (input: HhImportInput) =>
       api.post<Application>("/applications/import/hh", input),
-    onSuccess: (application) => {
-      client.setQueryData(keys.application(application.id), application);
-      invalidateAll(client);
-    },
+    onSuccess: (application) =>
+      storeRecord(client, keys.application(application.id), application),
   });
 }
 

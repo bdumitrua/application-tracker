@@ -85,6 +85,15 @@ export function resolveMove(
   return { statusId, serverIndex: 0 };
 }
 
+/** Where a card is now: the move that brings it back */
+export function placeOf(
+  list: ApplicationListItem[],
+  id: number,
+): MoveTarget | null {
+  const item = list.find((one) => one.id === id);
+  return item ? { statusId: item.status_id, serverIndex: item.position } : null;
+}
+
 /**
  * The list right after a move, renumbered like the server does it, so another
  * move before the refetch reads true positions. Hidden cards need no attention:

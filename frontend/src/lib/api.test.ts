@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api } from "./api";
+import { api, errorMessage } from "./api";
 
 const answer = (status: number, body?: unknown) =>
   new Response(body === undefined ? null : JSON.stringify(body), { status });
@@ -39,6 +39,26 @@ describe("a write", () => {
         },
       ],
     ]);
+  });
+});
+
+describe("the message of a failure", () => {
+  it.each([
+    [422, { message: "Такой email уже занят" }, "Такой email уже занят"],
+    [
+      503,
+      { message: "Ошибка Telegram: MEDIA_EMPTY" },
+      "Ошибка Telegram: MEDIA_EMPTY",
+    ],
+    [503, undefined, "Сервис временно недоступен"],
+    [
+      500,
+      { message: "sql: no rows" },
+      "Что-то пошло не так. Попробуйте ещё раз",
+    ],
+  ])("%i with %j", async (status, body, text) => {
+    fetchMock.mockResolvedValueOnce(answer(status, body));
+    await expect(api.post("/x", {}).catch(errorMessage)).resolves.toBe(text);
   });
 });
 

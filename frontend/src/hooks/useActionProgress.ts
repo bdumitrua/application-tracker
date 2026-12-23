@@ -8,22 +8,21 @@ import type { ActionProgress } from "@/lib/types";
 export function useActionProgress() {
   const mutation = useSetActionProgress();
 
-  const setProgress = (id: number, progress: ActionProgress) =>
-    mutation.mutate(
-      { id, progress },
-      {
-        onSuccess: ({ next }) => {
-          if (next) {
-            toast.success(
-              `Создано следующее повторение: ${formatDate(next.date) ?? "без даты"}`,
-            );
-          } else if (progress === "done") {
-            toast.success("Выполнено");
-          }
-        },
-        onError: (error) => toast.error(errorMessage(error)),
+  const setProgress = (id: number, progress: ActionProgress) => {
+    // mutate() would report only the last of quick calls, and none after the page is left
+    void mutation.mutateAsync({ id, progress }).then(
+      ({ next }) => {
+        if (next) {
+          toast.success(
+            `Создано следующее повторение: ${formatDate(next.date) ?? "без даты"}`,
+          );
+        } else if (progress === "done") {
+          toast.success("Выполнено");
+        }
       },
+      (error: unknown) => toast.error(errorMessage(error)),
     );
+  };
 
   return {
     setProgress,

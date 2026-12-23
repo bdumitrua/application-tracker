@@ -73,10 +73,10 @@ export function useBoardDrag(
   };
 
   const moveTo = (id: number, target: MoveTarget) => {
-    move.mutate(
-      { id, ...target },
-      { onError: (error) => toast.error(errorMessage(error)) },
-    );
+    // mutate() would report only the last of quick moves, and none after the board is left
+    move
+      .mutateAsync({ id, ...target })
+      .catch((error: unknown) => toast.error(errorMessage(error)));
   };
 
   /** "Move to status" from the card menu: the card goes to the top */
