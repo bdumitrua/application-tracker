@@ -4,14 +4,16 @@ Shared by the backend and the frontend; change only together. All JSON.
 Success bodies are wrapped in `data`, except 204. Errors: `{message, errors?:
 {field: [msg]}}`, 422 for validation and business rules, 404 for a missing
 record or one of another account, 401 «Войдите в аккаунт», 403 for a write
-from another origin, 429 for the sign-in limit. Messages in Russian.
+from another origin. Limits (AUTH-17..AUTH-21) answer any route with 408, 413,
+429 or 503 and only a `message`. Messages in Russian.
 
 Auth (`features/auth.md`): an httpOnly SameSite=Lax session cookie. No CSRF
 token: a write whose `Origin` (or `Sec-Fetch-Site`) is another site gets 403.
-Every route except `POST /login` needs a session; every record is the
-signed-in account's, ids of other accounts are 404 in the URL and 422 in a
-payload.
-Dates `YYYY-MM-DD`, timestamps ISO 8601. Ids are integers.
+Every route except `POST /login` and `GET /health` (204, for the container's
+health check) needs a session; every record is the signed-in account's, ids of
+other accounts are 404 in the URL and 422 in a payload; a reorder skips them.
+Dates `YYYY-MM-DD`, from 1970 to 2200 except in custom fields and filters;
+timestamps ISO 8601. Ids are integers.
 
 ## Enums
 
@@ -29,7 +31,7 @@ Dates `YYYY-MM-DD`, timestamps ISO 8601. Ids are integers.
   linkedin, phone, other.
 - `RecurrenceFrequency`: daily, weekly, monthly. `RecurrenceEnd`: never,
   until, count.
-- `CommentOwner` (morph map keys): application, company.
+- `CommentOwner`: application, company.
 
 ## Field values
 
@@ -91,7 +93,7 @@ ActionDetails     // every key of the type, null when empty
 Recurrence { frequency, interval (1..99), weekdays: int[] (1 = Mon … 7 = Sun; weekly only, else []),
              ends, until: "Y-m-d" | null, count: int | null,
              occurrence: int }   // read-only, 1 for the first instance
-Projected { action_id, date, time, duration_minutes, type, title }
+Projected { action_id, company_id: int | null, date, time, duration_minutes, type, title }
 Settings { timezone: string | null, all_day_reminder_time: "H:i",
            default_reminders: { interview: int[], test_task: int[], reach_out: int[],
                                 follow_up: int[], other: int[] },
@@ -104,6 +106,7 @@ Settings { timezone: string | null, all_day_reminder_time: "H:i",
 trashed) applications (for company-scope fields `values_count` and
 `usage_count` count live companies). `values_count` counts attached rows with a non-null
 value; `usage_count` counts applications whose value is or contains the option.
+`telegram_configured`: the instance has a bot token and the account a chat id.
 
 ## Endpoints (`/api`)
 
@@ -143,11 +146,11 @@ value; `usage_count` counts applications whose value is or contains the option.
 | DELETE | /actions/{id} | | 204, hard delete; the series ends |
 | PATCH | /actions/{id}/progress | `{progress}` | `{data: {action: Action, next: Action \| null}}` |
 | POST | /actions/{id}/files | multipart `file` (any type, ≤ 20 MB; ≤ 5 per action) | 201 `{data: ActionFile}` |
-| GET | /action-files/{id} | `download=1` optional | the file under its original name; inline when `InlineFile` allows, else attachment |
+| GET | /action-files/{id} | `download=1` optional | the file under its original name; inline when it cannot run a script (RES-6), else attachment |
 | DELETE | /action-files/{id} | — | 204 |
 | GET | /settings | | `Settings` |
 | PUT | /settings | Settings without `telegram_configured`, every key optional; `telegram_chat_id` null or empty clears it | `Settings` |
-| POST | /notifications/test | | 204; 422 on `telegram` when not configured or Telegram fails |
+| POST | /notifications/test | | 204; 422 on `telegram` when not configured or Telegram fails; 429 after 5 a minute |
 
 ApplicationInput: `company_id`* (existing, non-deleted company), `contact_ids`
 (int[]; each must be a contact of that company, else 422 on `contact_ids`),
@@ -172,7 +175,7 @@ ActionInput: `type`*, `title`* (≤255), `progress` (create default planned),
 `application_id` (live application; its company is bound and `company_id` is
 ignored), `company_id` (live company), `date` (required except for `other`,
 «Укажите дату.»; with a recurrence «Для повтора нужна дата.»), `time` (H:i;
-interviews: «Для интервью нужно указать время.»), `duration_minutes`
+interviews: «Для собеседования нужно указать время.»), `duration_minutes`
 (1..1440, interviews only), `details` (keys of the type; others dropped),
 `notes` (≤16000), `contact_ids` (contacts of the bound company, else 422 on
 `contact_ids` «Контакт не относится к компании задачи.»), `reminders` (≤5;
@@ -203,11 +206,12 @@ never returned (404 by id) and their reminders are not sent.
 - Reminder fire time (UTC): whole days of an offset are calendar days in the
   user's timezone, the rest real minutes; all-day actions count the offset
   from `all_day_reminder_time` on their date. Changing the timezone or that time recomputes
-  pending reminders of open actions.
+  the pending reminders.
 - The scheduler looks for due reminders every minute: pending ones older than
   10 minutes, of closed or hidden actions, or all due ones while Telegram is
   not configured are marked skipped; the rest are sent (3 tries, then
-  `failed_at` and an error log with the reminder id).
+  `failed_at` and an error log with the reminder id; no answer after the whole
+  message went out counts as sent).
 - A reminder is plain text with an «Открыть: <public URL>/actions/{id}» line.
 
 ## Rules
@@ -216,6 +220,8 @@ never returned (404 by id) and their reminders are not sent.
 - Move: `position` is the 0-based index in the target column after the
   move; the service rewrites positions of the affected column(s) 0..n.
 - Changing the status (move or PUT) adds a `status_change` comment.
+- Positions of the live applications of a column are always 0..n-1: a delete
+  and a status changed by PUT close the gap. The board counts on it.
 - Delete a status with live applications: 422 «Сначала перенесите отклики из
   этого статуса». The last status: 422 «Нельзя удалить последний статус».
 - Change of a field's type when `values_count > 0`: 422 «Тип поля нельзя
@@ -337,8 +343,8 @@ MailingSend {
   chat_title, topic_title: string | null,
   planned_at: ISO, sent_at: ISO | null, status,
   reason: string | null,        // Russian, for failed and skipped
-  warning: string | null,       // Russian, e.g. the previous post was not deleted (MAIL-18)
-  link: string | null,          // https://t.me/<username>/<message id>, public chats only
+  warning: string | null,       // Russian, e.g. the previous post was not deleted (MAIL-18) or only the text is out (MAIL-33)
+  link: string | null,          // https://t.me/<username>/<message id>, public chats only; also of a failed send whose text is out
   format, text: string, file_names: string[]   // what was sent (snapshot)
 }
 Preview { text: string, entities: Entity[], visible_length: int }
@@ -374,6 +380,11 @@ Settings += { mailing_jitter_minutes: int (0..120, default 15),
 | GET | /telegram/account | | `TelegramAccount` |
 | GET | /telegram/dialogs | | `TelegramDialog[]`, only where the account may post (MAIL-9), Telegram's order; 422 «Аккаунт Telegram не подключён»; 503 «Telegram недоступен» |
 | GET | /telegram/dialogs/{peer_id}/topics | | `TelegramTopic[]` open topics of a forum |
+
+`send-self`, `dialogs` and `topics` wait up to 3 seconds for another request
+of the account to Telegram, then 503 «Telegram сейчас занят, попробуйте
+чуть позже» (MAIL-35); `GET /telegram/account` then answers with
+the last known state.
 
 MailingInput: `name`* (≤ 255), `format`*, `send_mode`*, `text` (≤ 16000 raw;
 MAIL-7, MAIL-8 on the visible length), `file_ids` (int[] ≤ 10, order = album

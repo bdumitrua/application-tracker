@@ -1,0 +1,41 @@
+# The checks of .agents/memory/checks.md, through the same images and make targets as on a developer's machine.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - run: docker build --target dev -t application-tracker-app .
+      - run: make check
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - run: docker build --target frontend-dev -t application-tracker-frontend .
+      - run: make ui-install ui-check
+
+  # The release image starts on an empty volume, takes a first user and answers.
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - run: make build
+      - run: |
+          docker run -d --name tracker -v tracker-data:/data application-tracker:local
+          for _ in $(seq 30); do
+            if docker exec tracker /tracker healthcheck; then break; fi
+            sleep 1
+          done
+          docker exec tracker /tracker user create --generate you@example.com
+          docker exec tracker /tracker healthcheck
