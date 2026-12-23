@@ -75,7 +75,8 @@ export function MailingEditor({ mailing }: Props) {
           </p>
         ) : null}
         <fieldset
-          disabled={isArchived}
+          // the card of a created mailing opens anew: edits made meanwhile would be lost
+          disabled={isArchived || (mailing === null && form.isSaving)}
           className="grid min-w-0 items-start gap-4 lg:grid-cols-[3fr_2fr]"
         >
           <MailingContentSection form={form} />

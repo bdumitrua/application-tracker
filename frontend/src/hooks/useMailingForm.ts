@@ -10,6 +10,7 @@ import {
   MAX_MAILING_FILES,
   type MailingDraft,
 } from "@/lib/mailingDraft";
+import { followPauses, mergeSaved } from "@/lib/mailingMerge";
 import { useSaveMailing, useUploadMailingFile } from "@/lib/mailingQueries";
 import { toast } from "@/lib/toast";
 import type { Mailing, MailingChatInput } from "@/lib/types";
@@ -26,22 +27,29 @@ function firstMessages(error: unknown): Record<string, string> {
 }
 
 /**
- * The card's form; `mailing` is read once (remount to reset), null for a new
- * one. Picked files upload at once and join the mailing on save.
+ * The card's form; `mailing` is read once (remount to reset) except for the
+ * pauses of its chats, null for a new one. Picked files upload at once and
+ * join the mailing on save.
  */
 export function useMailingForm(mailing: Mailing | null) {
   const [draft, setDraft] = useState<MailingDraft>(() =>
     mailing ? draftFromMailing(mailing) : emptyDraft(todayIso()),
   );
-  const [loadedChats, setLoadedChats] = useState(draft.chats);
-  const [saved, setSaved] = useState(() =>
-    JSON.stringify(inputFromDraft(draft)),
-  );
+  /** what the draft is compared with: the mailing as the server has it */
+  const [base, setBase] = useState(draft);
+  const [seen, setSeen] = useState(mailing);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [uploadingBatches, setUploadingBatches] = useState(0);
   const upload = useUploadMailingFile();
   const saveMailing = useSaveMailing(mailing?.id ?? null);
   const input = inputFromDraft(draft);
+
+  // the answer of a running save is merged by the save itself
+  if (mailing && mailing !== seen && !saveMailing.isPending) {
+    setSeen(mailing);
+    setDraft(followPauses(draft, base, mailing.chats));
+    setBase(followPauses(base, base, mailing.chats));
+  }
 
   const set = <K extends keyof MailingDraft>(key: K, value: MailingDraft[K]) =>
     setDraft((previous) => ({ ...previous, [key]: value }));
@@ -111,14 +119,13 @@ export function useMailingForm(mailing: Mailing | null) {
       draft.files.filter((file) => file.id !== id),
     );
 
-  /** New chats get ids from the response: the draft is rebuilt from it */
+  /** New chats get ids from the response; edits made meanwhile stay */
   const save = (onSaved: (mailing: Mailing) => void) =>
-    saveMailing.mutate(omitUnchangedPause(input, loadedChats), {
+    saveMailing.mutate(omitUnchangedPause(input, base.chats), {
       onSuccess: (result) => {
-        const next = draftFromMailing(result);
-        setDraft(next);
-        setLoadedChats(next.chats);
-        setSaved(JSON.stringify(inputFromDraft(next)));
+        const stored = draftFromMailing(result);
+        setDraft((latest) => mergeSaved(latest, draft, stored));
+        setBase(stored);
         setErrors({});
         onSaved(result);
       },
@@ -139,7 +146,7 @@ export function useMailingForm(mailing: Mailing | null) {
     moveFile,
     removeFile,
     save,
-    isDirty: JSON.stringify(input) !== saved,
+    isDirty: JSON.stringify(input) !== JSON.stringify(inputFromDraft(base)),
     isUploading: uploadingBatches > 0,
     isSaving: saveMailing.isPending,
   };

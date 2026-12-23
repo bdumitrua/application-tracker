@@ -26,8 +26,8 @@ const mailingKeys = {
   account: ["telegram-account"] as const,
 };
 
-/** Pending log rows turn into sent ones within minutes: the log polls while it has any */
-const PENDING_POLL_MS = 30_000;
+/** Pending log rows turn into sent ones within minutes: the log polls while it has any, an active card always */
+const POLL_MS = 30_000;
 
 function refresh(client: QueryClient, id: number): void {
   void client.invalidateQueries({ queryKey: mailingKeys.list });
@@ -77,6 +77,9 @@ export function useMailing(id: number) {
   return useQuery({
     queryKey: mailingKeys.one(id),
     queryFn: () => api.get<Mailing>(`/mailings/${id}`),
+    // the server posts, and pauses a chat after errors, while the card is open
+    refetchInterval: (query) =>
+      query.state.data?.status === "active" ? POLL_MS : false,
   });
 }
 
@@ -88,7 +91,7 @@ export function useMailingSends(id: number, page: number) {
     placeholderData: keepPreviousData,
     refetchInterval: (query) =>
       query.state.data?.data.some((send) => send.status === "pending")
-        ? PENDING_POLL_MS
+        ? POLL_MS
         : false,
   });
 }

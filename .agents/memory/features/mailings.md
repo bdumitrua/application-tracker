@@ -43,6 +43,8 @@ MAIL-34 a planned send while another one to the chat still waits, or less than 6
 MAIL-35 one connection to Telegram per account at a time; the interface does not wait for a post: the account shows its last known state, the chat list answers «Telegram занят отправкой поста, попробуйте чуть позже»
 MAIL-36 a bot message of MAIL-1 or MAIL-24 that did not get through is sent again every 10 minutes for a day; one that may have arrived is not repeated; a long list is split into messages of up to 4096 characters
 MAIL-37 a damaged session file counts as a session that ended (MAIL-1): login and logout from the command line still work
+MAIL-38 what is typed or added in the card while a save runs stays and counts as unsaved; a chat paused after errors shows so in an open card within 30 seconds, unless its pause was changed there
+MAIL-39 [manual] on a phone the actions of the card are one menu in the header, and the name stays readable
 
 ## How it works
 
