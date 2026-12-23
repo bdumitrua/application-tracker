@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/bdumitrua/application-tracker-go/internal/account"
@@ -18,7 +19,13 @@ import (
 )
 
 // stopTimeout is how long running requests may finish after a stop signal; Docker kills a container after 10 s.
-const stopTimeout = 8 * time.Second
+const (
+	stopTimeout = 8 * time.Second
+	cleanUpTime = time.Second
+)
+
+// maxHeader bounds the address and the headers of a request. The longest address holds the filters of a list.
+const maxHeader = 64 << 10
 
 const errMismatch account.Refusal = "Пароли не совпадают"
 
@@ -34,10 +41,12 @@ func (c *command) serve(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("не удалось занять адрес %s: %w", c.listen, err)
 	}
+	var running atomic.Int64
 	server := &http.Server{
-		Handler:           instance.Handler(),
+		Handler:           counted(&running, instance.Handler()),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
+		MaxHeaderBytes:    maxHeader,
 	}
 
 	ctx, stop := context.WithCancel(ctx)
@@ -50,9 +59,7 @@ func (c *command) serve(ctx context.Context) error {
 	select {
 	case err = <-failed:
 	case <-ctx.Done():
-		grace, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopTimeout)
-		err = server.Shutdown(grace)
-		cancel()
+		shutDown(context.WithoutCancel(ctx), server, &running, stopTimeout)
 	}
 	stop()
 	background.Wait()
@@ -60,6 +67,30 @@ func (c *command) serve(ctx context.Context) error {
 		return fmt.Errorf("serve: %w", err)
 	}
 	return nil
+}
+
+// counted keeps the number of requests that are being served.
+func counted(running *atomic.Int64, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		running.Add(1)
+		defer running.Add(-1)
+		next.ServeHTTP(w, r)
+	})
+}
+
+// shutDown lets the requests finish for a while, then cuts them off and gives them a moment to clean up: a half of an
+// uploaded file must not stay on the disk.
+func shutDown(ctx context.Context, server *http.Server, running *atomic.Int64, grace time.Duration) {
+	ctx, cancel := context.WithTimeout(ctx, grace)
+	defer cancel()
+	if err := server.Shutdown(ctx); err == nil {
+		return
+	}
+	slog.Warn("the stop cut requests off", "requests", running.Load())
+	_ = server.Close()
+	for deadline := time.Now().Add(cleanUpTime); running.Load() > 0 && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func (c *command) user(ctx context.Context, action string, args []string) error {
