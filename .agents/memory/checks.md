@@ -11,7 +11,7 @@
 | Types | `npx tsc --noEmit` | `frontend/` |
 | Format, lint | `npx prettier --check <files>`, `npx oxlint <files>` | `frontend/` |
 | Tests | `npx vitest run` | `frontend/` |
-| Installer | `shellcheck deploy/install.sh`, then `go test ./deploy` (Docker and network tools are stand-ins) | root |
+| Installer | `shellcheck deploy/*.sh`, then `go test ./deploy` (Docker and network tools are stand-ins) | root |
 
 - With the owner's check scripts: `check.sh --fix <files>` after a subtask,
   `check.sh --full` once at the end of the task. They run in one-off

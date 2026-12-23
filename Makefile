@@ -13,7 +13,7 @@ RUN = mkdir -p $(CACHE) && docker run --rm --user "$$(id -u):$$(id -g)" -e HOME=
 	-v "$(CACHE):/cache" -v "$(CURDIR):/src" -w /src $(IMAGE)
 RUN_UI = docker run --rm --user "$$(id -u):$$(id -g)" -e HOME=/tmp -v "$(CURDIR)/frontend:/src/frontend" $(UI_IMAGE)
 
-.PHONY: image fmt lint test check ui-install ui-check build install
+.PHONY: image fmt lint test check ui-install ui-check build install backup update
 
 image:
 	docker build --target dev -t $(IMAGE) .
@@ -23,7 +23,7 @@ fmt:
 	$(RUN) golangci-lint fmt ./cmd/... ./internal/... ./deploy/...
 
 lint:
-	$(RUN) sh -c 'golangci-lint run $(PKG) && shellcheck deploy/install.sh && go mod tidy -diff'
+	$(RUN) sh -c 'golangci-lint run $(PKG) && shellcheck deploy/*.sh && go mod tidy -diff'
 
 # -count=1: a kept build cache must not answer for tests that did not run
 test:
@@ -44,3 +44,13 @@ build:
 # Installs this checkout instead of a published release
 install: build
 	TRACKER_IMAGE=$(RELEASE_IMAGE) sh deploy/install.sh
+
+# Packs the data of the installed tracker into its folder backups/
+backup:
+	sh deploy/backup.sh
+
+# Backs the installed tracker up and puts the latest release in place
+update: backup
+	mkdir -p $(CACHE)
+	curl -fsSL -o $(CACHE)/install.sh https://github.com/bdumitrua/application-tracker/releases/latest/download/install.sh
+	sh $(CACHE)/install.sh
