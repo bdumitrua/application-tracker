@@ -209,7 +209,7 @@ func TestINST_1_InstallsAtADomain(t *testing.T) {
 	if strings.Contains(compose, ":8080\"") {
 		t.Errorf("the tracker itself is published:\n%s", compose)
 	}
-	contains(t, m.file("Caddyfile"), "tracker.example.com {", "reverse_proxy tracker:8080")
+	contains(t, m.file("Caddyfile"), "tracker.example.com {", "reverse_proxy tracker:8080", "max_size 25MiB")
 }
 
 func TestINST_1_AsksAgainWhenTheTrackerRefusesTheEmail(t *testing.T) {

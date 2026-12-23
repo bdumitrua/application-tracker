@@ -3,11 +3,28 @@ package webui_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 
 	"github.com/bdumitrua/application-tracker-go/internal/webui"
 )
+
+func TestAUTH_22_ThePageRunsOnlyItsOwnCode(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	webui.New(fstest.MapFS{"index.html": {Data: []byte("page")}}).
+		ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/applications/5", nil))
+	policy := recorder.Header().Get("Content-Security-Policy")
+	for _, rule := range []string{"default-src 'self'", "script-src 'self'", "connect-src 'self'", "frame-ancestors 'none'"} {
+		if !slices.Contains(strings.Split(policy, "; "), rule) {
+			t.Errorf("no %q in the policy %q", rule, policy)
+		}
+	}
+	if got := recorder.Header().Get("Cross-Origin-Opener-Policy"); got != "same-origin" {
+		t.Errorf("opener policy = %q", got)
+	}
+}
 
 func TestServesFilesAndThePageForEveryOtherAddress(t *testing.T) {
 	ui := webui.New(fstest.MapFS{

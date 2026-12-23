@@ -10,6 +10,11 @@ import (
 
 const index = "index.html"
 
+// policy lets the page run only what the build holds. Two libraries need the exceptions: Radix and FullCalendar add
+// style elements, and FullCalendar carries its icon font inside its styles.
+const policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
+	"font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
 // New serves the files of ui. Any other address answers with the page itself: the interface reads the address and
 // shows the screen or its own "not found".
 func New(ui fs.FS) http.Handler {
@@ -21,6 +26,8 @@ func New(ui fs.FS) http.Handler {
 		}
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Content-Security-Policy", policy)
+		w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
 		w.Header().Set("Referrer-Policy", "same-origin")
 
 		name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")

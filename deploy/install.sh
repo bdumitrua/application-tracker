@@ -481,6 +481,20 @@ volumes:
 EOF
 }
 
+# write_caddyfile bounds a request a little above the largest file the tracker takes, 20 MB, so that the tracker itself
+# explains the refusal of a file just over the limit.
+write_caddyfile() {
+    cat <<EOF
+$domain {
+	encode zstd gzip
+	request_body {
+		max_size 25MiB
+	}
+	reverse_proxy tracker:8080
+}
+EOF
+}
+
 write_settings() {
     cat <<EOF
 # Telegram: $docs/telegram.md
@@ -530,7 +544,7 @@ write_files() {
     write_command >"$dir/tracker"
     chmod 755 "$dir/tracker"
     if [ "$mode" = domain ]; then
-        printf '%s {\n\tencode zstd gzip\n\treverse_proxy tracker:8080\n}\n' "$domain" >"$dir/Caddyfile"
+        write_caddyfile >"$dir/Caddyfile"
     fi
     write_compose >"$dir/compose.yaml.tmp"
     if [ "$(id -u)" -eq 0 ]; then
