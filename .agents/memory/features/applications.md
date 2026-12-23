@@ -16,7 +16,7 @@ APP-6 the list shows the nearest open dated action, all-day first within a day
 APP-7 hh.ru import, sent by «Добавить» → application in the first stage, source hh.ru (added when missing); the same vacancy again → 200 with the existing one, nothing changes
 APP-8 import finds the company by hh.ru employer id, then by name (and remembers the id), otherwise adds it; a deleted company is not reused
 APP-12 `/import/hh#<json>` shows the company, job title, salary, place and link of the vacancy with a button «Добавить»; nothing is sent before it is pressed, then the application opens (the existing one for a repeated vacancy)
-APP-13 an editor of any record opens only over its current copy (a failed refresh → the error with «Повторить»); a record changed elsewhere while the form is open updates the fields not touched in it, the edits stay; a failed background refresh changes nothing on the screen
+APP-13 an editor of any record opens only over its current copy (a failed refresh → the error with «Повторить»); a record changed elsewhere while the form is open updates the fields not touched in it when the user returns to the tab, the edits stay; a failed background refresh changes nothing on the screen
 
 ## How it works
 

@@ -6,7 +6,8 @@ export function createQueryClient(): QueryClient {
     defaultOptions: {
       queries: {
         staleTime: 10_000,
-        refetchOnWindowFocus: false,
+        // the record may have been changed in another tab or on another device meanwhile
+        refetchOnWindowFocus: true,
         // the server may be this very machine: the browser's "offline" says nothing about it, and a
         // paused request would leave the page waiting without a word
         networkMode: "always",
