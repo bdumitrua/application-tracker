@@ -1,5 +1,6 @@
 import { ArrowLeft } from "lucide-react";
 import { errorMessage } from "@/lib/api";
+import { blockingError } from "@/lib/loadState";
 import { useTelegramTopics } from "@/lib/mailingQueries";
 import type { TelegramTopic } from "@/lib/types";
 import { Button } from "../ui/Button";
@@ -15,6 +16,7 @@ type Props = {
 /** Open topics of a forum; a post goes into one of them */
 export function TopicList({ peerId, isTaken, onBack, onPick }: Props) {
   const topics = useTelegramTopics(peerId);
+  const error = blockingError(topics);
 
   return (
     <div className="flex flex-col gap-3">
@@ -24,10 +26,10 @@ export function TopicList({ peerId, isTaken, onBack, onPick }: Props) {
           Все чаты
         </Button>
       </div>
-      {topics.error ? (
+      {error ? (
         <StateMessage
           kind="error"
-          text={errorMessage(topics.error)}
+          text={errorMessage(error)}
           onRetry={() => void topics.refetch()}
         />
       ) : !topics.data ? (

@@ -1,13 +1,9 @@
-import {
-  QueryClientProvider,
-  QueryObserver,
-  type QueryClient,
-} from "@tanstack/react-query";
-import { createElement } from "react";
-import { renderToString } from "react-dom/server";
+import { QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useActionProgress } from "@/hooks/useActionProgress";
 import { useBoardDrag } from "@/hooks/useBoardDrag";
+import { useTaskFiles } from "@/hooks/useTaskFiles";
+import { captureHook } from "@/testing/captureHook";
 import { api } from "./api";
 import { keys } from "./queries";
 import { createQueryClient } from "./queryClient";
@@ -21,21 +17,6 @@ const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(status < 400 ? { data } : data), { status });
 const toasts = () => getToasts().map(({ kind, text }) => `${kind}: ${text}`);
-
-/** What a hook returns, with nothing left on the screen to listen: the page is gone */
-function capture<T>(client: QueryClient, hook: () => T): T {
-  const seen: T[] = [];
-  const Probe = () => {
-    seen.push(hook());
-    return null;
-  };
-  renderToString(
-    createElement(QueryClientProvider, { client }, createElement(Probe)),
-  );
-  const [value] = seen;
-  if (value === undefined) throw new Error("the hook did not run");
-  return value;
-}
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -79,7 +60,7 @@ describe("quick moves on the board", () => {
       staleTime: Infinity,
     });
     const stop = list.subscribe(() => {});
-    const { moveToStatus } = capture(client, () => useBoardDrag([], []));
+    const { moveToStatus } = captureHook(client, () => useBoardDrag([], []));
     const stageOf = (id: number) =>
       list.getCurrentResult().data?.find((card) => card.id === id)?.status_id;
     return { moveToStatus, stageOf, stop, listReads };
@@ -130,9 +111,32 @@ it("every one of several quick progress changes reports its result", async () =>
         : json({ action: { id: 2 }, next: null }),
     ),
   );
-  const { setProgress } = capture(createQueryClient(), useActionProgress);
+  const { setProgress } = captureHook(createQueryClient(), useActionProgress);
   setProgress(1, "done");
   setProgress(2, "done");
   await wait(50);
   expect(toasts().sort()).toEqual(["error: Сбой 1", "success: Выполнено"]);
+});
+
+it("ACT-11 files of a task go one after another, a failed one does not stop the rest", async () => {
+  let running = 0;
+  const together: number[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async () => {
+      running += 1;
+      together.push(running);
+      await new Promise((done) => setTimeout(done, 10));
+      running -= 1;
+      return together.length === 1
+        ? json({ message: "Сбой" }, 422)
+        : json({ id: together.length });
+    }),
+  );
+  const { add } = captureHook(createQueryClient(), () => useTaskFiles(1, []));
+  add([new File(["x"], "a"), new File(["x"], "b")]);
+  add([new File(["x"], "c")]);
+  await wait(100);
+  expect(together).toEqual([1, 1, 1]);
+  expect(toasts()).toEqual(["error: Сбой"]);
 });

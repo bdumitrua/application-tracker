@@ -214,6 +214,7 @@ func TestMAIL_28_SettingsOfTheMailings(t *testing.T) {
 		for _, wrong := range []int{limits[1] - 1, limits[2] + 1} {
 			put(t, client, "/settings", object{key: wrong}).Want(t, http.StatusUnprocessableEntity)
 		}
+		put(t, client, "/settings", object{key: nil}).Want(t, http.StatusUnprocessableEntity)
 		for _, value := range []int{limits[1], limits[2], limits[0]} {
 			put(t, client, "/settings", object{key: value}).Want(t, http.StatusOK)
 		}

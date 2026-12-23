@@ -430,7 +430,15 @@ export type Settings = {
   mailing_error_threshold: number;
 };
 
-export type SettingsInput = Partial<Omit<Settings, "telegram_configured">>;
+/** How carefully mailings send (MAIL-28); null is an emptied field, the server refuses it */
+export type MailingLimits = Record<
+  Extract<keyof Settings, `mailing_${string}`>,
+  number | null
+>;
+
+export type SettingsInput = Partial<
+  Omit<Settings, "telegram_configured" | keyof MailingLimits> & MailingLimits
+>;
 
 export const MAILING_STATUSES = [
   "active",

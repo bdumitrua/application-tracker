@@ -1,26 +1,18 @@
 import { useState } from "react";
 import { ApiError, errorMessage } from "@/lib/api";
-import { parseNumber } from "@/lib/applicationDraft";
 import { useSaveSettings } from "@/lib/queries";
 import { toast } from "@/lib/toast";
-import type { Settings, SettingsInput } from "@/lib/types";
+import type { MailingLimits, Settings } from "@/lib/types";
 import { Button } from "../ui/Button";
 import { Field } from "../ui/Field";
-import { Input } from "../ui/Input";
+import { NumberInput } from "../ui/NumberInput";
 import { SettingsSection } from "./SettingsSection";
 
 type Props = { settings: Settings };
 
-type Key =
-  | "mailing_jitter_minutes"
-  | "mailing_pause_min_seconds"
-  | "mailing_pause_max_seconds"
-  | "mailing_daily_limit"
-  | "mailing_error_threshold";
-
 /** Limits mirror the backend's validation (MAIL-28) */
 const FIELDS: {
-  key: Key;
+  key: keyof MailingLimits;
   label: string;
   hint: string;
   min: number;
@@ -63,27 +55,13 @@ const FIELDS: {
   },
 ];
 
-type Draft = Record<Key, string>;
-
-function draftOf(settings: Settings): Draft {
+function draftOf(settings: Settings): MailingLimits {
   return {
-    mailing_jitter_minutes: String(settings.mailing_jitter_minutes),
-    mailing_pause_min_seconds: String(settings.mailing_pause_min_seconds),
-    mailing_pause_max_seconds: String(settings.mailing_pause_max_seconds),
-    mailing_daily_limit: String(settings.mailing_daily_limit),
-    mailing_error_threshold: String(settings.mailing_error_threshold),
-  };
-}
-
-/** An empty field goes as 0 and gets the server's range message */
-function inputOf(draft: Draft): SettingsInput {
-  const value = (key: Key) => parseNumber(draft[key]) ?? 0;
-  return {
-    mailing_jitter_minutes: value("mailing_jitter_minutes"),
-    mailing_pause_min_seconds: value("mailing_pause_min_seconds"),
-    mailing_pause_max_seconds: value("mailing_pause_max_seconds"),
-    mailing_daily_limit: value("mailing_daily_limit"),
-    mailing_error_threshold: value("mailing_error_threshold"),
+    mailing_jitter_minutes: settings.mailing_jitter_minutes,
+    mailing_pause_min_seconds: settings.mailing_pause_min_seconds,
+    mailing_pause_max_seconds: settings.mailing_pause_max_seconds,
+    mailing_daily_limit: settings.mailing_daily_limit,
+    mailing_error_threshold: settings.mailing_error_threshold,
   };
 }
 
@@ -97,12 +75,10 @@ export function MailingSettings({ settings }: Props) {
   const isDirty = JSON.stringify(draft) !== JSON.stringify(saved);
 
   const handleSave = () =>
-    save.mutate(inputOf(draft), {
+    save.mutate(draft, {
       onSuccess: (settingsNow) => {
-        const stored = draftOf(settingsNow);
-        setSaved(stored);
-        // an empty field went as 0; what is typed meanwhile stays
-        setDraft((latest) => (latest === draft ? stored : latest));
+        // what is typed meanwhile stays in the draft
+        setSaved(draftOf(settingsNow));
         setErrors({});
         toast.success("Настройки сохранены");
       },
@@ -130,14 +106,14 @@ export function MailingSettings({ settings }: Props) {
       <div className="grid gap-4 sm:grid-cols-2">
         {FIELDS.map(({ key, label, hint, min, max }) => (
           <Field key={key} label={label} hint={hint} error={errors[key]?.[0]}>
-            <Input
-              type="number"
+            <NumberInput
               inputMode="numeric"
               min={min}
               max={max}
+              step={1}
               value={draft[key]}
-              onChange={(e) => {
-                setDraft((current) => ({ ...current, [key]: e.target.value }));
+              onChange={(value) => {
+                setDraft((current) => ({ ...current, [key]: value }));
                 // a message about the old values would outlive the fix
                 setErrors({});
               }}

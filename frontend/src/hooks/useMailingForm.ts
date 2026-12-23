@@ -10,7 +10,7 @@ import {
   MAX_MAILING_FILES,
   type MailingDraft,
 } from "@/lib/mailingDraft";
-import { followPauses, mergeSaved } from "@/lib/mailingMerge";
+import { mergeMailing } from "@/lib/mailingMerge";
 import { useSaveMailing, useUploadMailingFile } from "@/lib/mailingQueries";
 import { toast } from "@/lib/toast";
 import type { Mailing, MailingChatInput } from "@/lib/types";
@@ -27,9 +27,9 @@ function firstMessages(error: unknown): Record<string, string> {
 }
 
 /**
- * The card's form; `mailing` is read once (remount to reset) except for the
- * pauses of its chats, null for a new one. Picked files upload at once and
- * join the mailing on save.
+ * The card's form; `mailing` is null for a new one. When the server has a newer
+ * mailing, the fields not touched here follow it and the edits stay. Picked
+ * files upload at once and join the mailing on save.
  */
 export function useMailingForm(mailing: Mailing | null) {
   const [draft, setDraft] = useState<MailingDraft>(() =>
@@ -46,9 +46,10 @@ export function useMailingForm(mailing: Mailing | null) {
 
   // the answer of a running save is merged by the save itself
   if (mailing && mailing !== seen && !saveMailing.isPending) {
+    const stored = draftFromMailing(mailing);
     setSeen(mailing);
-    setDraft(followPauses(draft, base, mailing.chats));
-    setBase(followPauses(base, base, mailing.chats));
+    setDraft(mergeMailing(draft, base, stored));
+    setBase(stored);
   }
 
   const set = <K extends keyof MailingDraft>(key: K, value: MailingDraft[K]) =>
@@ -72,7 +73,7 @@ export function useMailingForm(mailing: Mailing | null) {
     }));
 
   const uploadBatch = async (files: File[]) => {
-    // the mutation's own isPending follows only the last of parallel calls
+    // the mutation's own isPending says nothing about files that wait for their turn
     setUploadingBatches((count) => count + 1);
     const { uploaded, failed } = await uploadAll(files, (file) =>
       upload.mutateAsync(file),
@@ -124,7 +125,7 @@ export function useMailingForm(mailing: Mailing | null) {
     saveMailing.mutate(omitUnchangedPause(input, base.chats), {
       onSuccess: (result) => {
         const stored = draftFromMailing(result);
-        setDraft((latest) => mergeSaved(latest, draft, stored));
+        setDraft((latest) => mergeMailing(latest, draft, stored));
         setBase(stored);
         setErrors({});
         onSaved(result);

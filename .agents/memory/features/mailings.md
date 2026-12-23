@@ -33,17 +33,17 @@ MAIL-24 sends of one planned time end with errors or auto-paused chats → one r
 MAIL-25 mailing card «Журнал», newest first: time, chat, status, link to the post (public chats only), reason; each row keeps the text and file names that were sent
 MAIL-26 a mailing with log rows cannot be deleted (422 «В журнале рассылки есть записи, её можно только отправить в архив»), only archived; one without rows is deleted with its files after a confirm
 MAIL-27 «В архив» → the mailing sends nothing and moves to a collapsed «Архив (N)» below the list; «Вернуть из архива» brings it back paused
-MAIL-28 settings category «Рассылки»: jitter (default 15 min), pause between chats (default 30–120 s), daily limit (default 20 sends), error threshold (default 3)
+MAIL-28 settings category «Рассылки»: jitter (default 15 min), pause between chats (default 30–120 s), daily limit (default 20 sends), error threshold (default 3); an emptied field is refused, not saved as 0
 MAIL-29 the server stops while a post goes out → after the start the send is logged «Ошибка» «Сервер остановился во время отправки, пост мог выйти: проверьте чат» and not posted again; overlapping ticks post once; the chats after it in the batch go on, a «Один раз» mailing becomes «Завершена»
 MAIL-30 the connection is lost after a post was handed to Telegram → the send is logged «Ошибка» «Связь с Telegram прервалась во время отправки, пост мог выйти: проверьте чат», is not repeated and not counted for MAIL-23, and the bot tells about it; a failure before that (no connection, a failed upload) is an ordinary error
 MAIL-31 the files are uploaded first; then the mailing, the chat, the account and the time are looked at again: paused, archived, removed, disconnected → «Пропущено …»; less than a minute of the 5 left → «Ошибка» «Файлы загружались слишком долго, пост не отправлен»; the previous post is deleted only after that, right before the new one
 MAIL-32 previous posts made by another Telegram user are never deleted: warning «Предыдущий пост не удалён: он из другого аккаунта Telegram»; after a new login as the same user they still are
 MAIL-33 «Текст и файлы отдельно», the text is out and the files fail → «Ошибка» with the reason and the warning «Текст опубликован, файлы не отправлены» («файлы могли не выйти» when that is unknown); the next post deletes that text by MAIL-18
 MAIL-34 a planned send while another one to the chat still waits, or less than 60 minutes after «Отправить сейчас» posted there → logged «Пропущено: пост только что отправлен»
-MAIL-35 one connection to Telegram per account at a time; the interface does not wait for a post: the account shows its last known state, the chat list answers «Telegram занят отправкой поста, попробуйте чуть позже»
-MAIL-36 a bot message of MAIL-1 or MAIL-24 that did not get through is sent again every 10 minutes for a day; one that may have arrived is not repeated; a long list is split into messages of up to 4096 characters
+MAIL-35 one connection to Telegram per account at a time; the interface does not wait for a post: the account shows its last known state, the chat list answers «Telegram сейчас занят, попробуйте чуть позже»
+MAIL-36 a bot message of MAIL-1 or MAIL-24 that did not get through is sent again every 10 minutes for a day; one that went out whole but got no answer is not repeated; a long list is split into messages of up to 4096 characters
 MAIL-37 a damaged session file counts as a session that ended (MAIL-1): login and logout from the command line still work
-MAIL-38 what is typed or added in the card while a save runs stays and counts as unsaved; a chat paused after errors shows so in an open card within 30 seconds, unless its pause was changed there
+MAIL-38 what is typed or added in the card while a save runs stays and counts as unsaved; a chat paused after errors shows so in an open card within 30 seconds, unless its pause was changed there; a mailing changed elsewhere updates the fields and chats not touched in the open card, the edits stay; an edited chat that was removed elsewhere is added anew on save
 MAIL-39 [manual] on a phone the actions of the card are one menu in the header, and the name stays readable
 
 ## How it works
@@ -89,6 +89,10 @@ MAIL-39 [manual] on a phone the actions of the card are one menu in the header, 
   than 10 minutes.
 - Telegram wants an access hash in every request about a channel; the hashes
   come with the dialogs and are kept in `telegram/<user id>.chats.json`.
+- gotd repeats a pending request by itself also when Telegram starts a new session
+  on a live connection (`new_session_created`), and nothing tells the tracker. A
+  refusal of the second copy is then logged as an ordinary error, though the first
+  may be out (MAIL-30 covers a dropped connection only). Very rare.
 - Out of scope (agreed): replies and DMs after a post, links to applications
   or resumes, analytics, pinning, several accounts, Telegram's own scheduled
   messages, editing a sent post, files as photos (always documents).

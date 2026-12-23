@@ -90,20 +90,27 @@ function normalizeSchedule(schedule: Schedule): Schedule {
   };
 }
 
-/** The text is sent as typed: whitespace matters in Markdown and code blocks */
-export function inputFromDraft(draft: MailingDraft): MailingInput {
+export function normalizeChat(chat: MailingChatInput): MailingChatInput {
   return {
-    name: draft.name.trim(),
-    format: draft.format,
-    send_mode: draft.send_mode,
-    text: draft.text.trim() === "" ? "" : draft.text,
-    file_ids: draft.files.map((file) => file.id),
-    schedule: normalizeSchedule(draft.schedule),
-    chats: draft.chats.map((chat) => ({
-      ...chat,
-      own_schedule: chat.own_schedule && normalizeSchedule(chat.own_schedule),
-    })),
+    ...chat,
+    own_schedule: chat.own_schedule && normalizeSchedule(chat.own_schedule),
   };
+}
+
+/** The draft as it is sent. The text goes as typed: whitespace matters in Markdown and code blocks */
+export function normalizeDraft(draft: MailingDraft): MailingDraft {
+  return {
+    ...draft,
+    name: draft.name.trim(),
+    text: draft.text.trim() === "" ? "" : draft.text,
+    schedule: normalizeSchedule(draft.schedule),
+    chats: draft.chats.map(normalizeChat),
+  };
+}
+
+export function inputFromDraft(draft: MailingDraft): MailingInput {
+  const { files, ...fields } = normalizeDraft(draft);
+  return { ...fields, file_ids: files.map((file) => file.id) };
 }
 
 /**

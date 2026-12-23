@@ -30,8 +30,15 @@ const mailingKeys = {
 const POLL_MS = 30_000;
 
 function refresh(client: QueryClient, id: number): void {
+  void client.invalidateQueries({ queryKey: mailingKeys.one(id) });
   void client.invalidateQueries({ queryKey: mailingKeys.list });
   void client.invalidateQueries({ queryKey: mailingKeys.sends(id) });
+}
+
+/** The answer to a write; a read that started before it is dropped, or the card would show the old mailing */
+function storeMailing(client: QueryClient, mailing: Mailing): void {
+  refresh(client, mailing.id);
+  client.setQueryData(mailingKeys.one(mailing.id), mailing);
 }
 
 export function useTelegramAccount() {
@@ -117,19 +124,13 @@ export function useSaveMailing(id: number | null) {
       id === null
         ? api.post<Mailing>("/mailings", input)
         : api.put<Mailing>(`/mailings/${id}`, input),
-    onSuccess: (mailing) => {
-      client.setQueryData(mailingKeys.one(mailing.id), mailing);
-      refresh(client, mailing.id);
-    },
+    onSuccess: (mailing) => storeMailing(client, mailing),
   });
 }
 
 export function useMailingMutations(id: number) {
   const client = useQueryClient();
-  const onSuccess = (mailing: Mailing) => {
-    client.setQueryData(mailingKeys.one(id), mailing);
-    refresh(client, id);
-  };
+  const onSuccess = (mailing: Mailing) => storeMailing(client, mailing);
   const pause = useMutation({
     mutationFn: (isPaused: boolean) =>
       api.put<Mailing>(`/mailings/${id}/pause`, { paused: isPaused }),
@@ -150,10 +151,7 @@ export function useMailingMutations(id: number) {
   const sendNow = useMutation({
     mutationFn: () =>
       api.post<{ queued: number }>(`/mailings/${id}/send-now`, {}),
-    onSuccess: () => {
-      void client.invalidateQueries({ queryKey: mailingKeys.one(id) });
-      refresh(client, id);
-    },
+    onSuccess: () => refresh(client, id),
   });
   const sendSelf = useMutation({
     mutationFn: () => api.post<void>(`/mailings/${id}/send-self`, {}),

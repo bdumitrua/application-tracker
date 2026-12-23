@@ -9,13 +9,13 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useState } from "react";
-import { useNavigate } from "react-router";
 import { errorMessage } from "@/lib/api";
 import { pluralize } from "@/lib/format";
 import { AFTER_SAVE } from "@/lib/leaveGuard";
 import { useMailingMutations } from "@/lib/mailingQueries";
 import { toast } from "@/lib/toast";
 import type { Mailing } from "@/lib/types";
+import { useNavigateFromPage } from "./useNavigateFromPage";
 
 export type HeaderAction = {
   label: string;
@@ -28,7 +28,7 @@ export type HeaderAction = {
 
 /** What can be done with a saved mailing (MAIL-17 … MAIL-20, MAIL-26, MAIL-27) */
 export function useMailingActions(mailing: Mailing, isDirty: boolean) {
-  const navigate = useNavigate();
+  const navigate = useNavigateFromPage();
   const { pause, archive, remove, sendNow, sendSelf } = useMailingMutations(
     mailing.id,
   );
@@ -38,40 +38,42 @@ export function useMailingActions(mailing: Mailing, isDirty: boolean) {
   const isPaused = mailing.status === "paused";
   const blockedBy = isDirty ? "Сначала сохраните изменения" : undefined;
 
+  // the callbacks of mutate() would not run after the card is left
   const handleSendSelf = () =>
-    sendSelf.mutate(undefined, {
-      onSuccess: () => toast.success("Отправлено в «Избранное»"),
-      onError,
-    });
+    void sendSelf
+      .mutateAsync()
+      .then(() => toast.success("Отправлено в «Избранное»"), onError);
 
   const handleSendNow = () =>
-    sendNow.mutate(undefined, {
-      onSettled: () => setConfirming(null),
-      onSuccess: ({ queued }) => {
-        toast.success(
-          `В очереди: ${queued} ${pluralize(queued, "чат", "чата", "чатов")}`,
-        );
-      },
-      onError,
-    });
+    void sendNow
+      .mutateAsync()
+      .then(
+        ({ queued }) =>
+          toast.success(
+            `В очереди: ${queued} ${pluralize(queued, "чат", "чата", "чатов")}`,
+          ),
+        onError,
+      )
+      .finally(() => setConfirming(null));
+
+  const handlePause = () => void pause.mutateAsync(!isPaused).catch(onError);
 
   const handleArchive = () =>
-    archive.mutate(!isArchived, {
-      onSuccess: () =>
-        toast.success(
-          isArchived ? "Рассылка возвращена на паузе" : "Рассылка в архиве",
-        ),
-      onError,
-    });
+    void archive
+      .mutateAsync(!isArchived)
+      .then(
+        () =>
+          toast.success(
+            isArchived ? "Рассылка возвращена на паузе" : "Рассылка в архиве",
+          ),
+        onError,
+      );
 
   const handleDelete = () =>
-    remove.mutate(undefined, {
-      onSuccess: () => {
-        toast.success("Рассылка удалена");
-        navigate("/mailings", AFTER_SAVE);
-      },
-      onError,
-    });
+    void remove.mutateAsync().then(() => {
+      toast.success("Рассылка удалена");
+      navigate("/mailings", AFTER_SAVE);
+    }, onError);
 
   const actions: HeaderAction[] = [];
   if (!isArchived)
@@ -96,7 +98,7 @@ export function useMailingActions(mailing: Mailing, isDirty: boolean) {
       label: isPaused ? "Возобновить" : "Пауза",
       icon: isPaused ? Play : Pause,
       isPending: pause.isPending,
-      onClick: () => pause.mutate(!isPaused, { onError }),
+      onClick: handlePause,
     });
   actions.push({
     label: isArchived ? "Вернуть из архива" : "В архив",

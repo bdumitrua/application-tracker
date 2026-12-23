@@ -1,5 +1,6 @@
 import { CircleAlert, CircleCheck } from "lucide-react";
 import { errorMessage } from "@/lib/api";
+import { blockingError } from "@/lib/loadState";
 import { useTelegramAccount } from "@/lib/mailingQueries";
 
 const LOGIN_COMMAND = "./tracker telegram login <email>";
@@ -7,9 +8,10 @@ const LOGIN_COMMAND = "./tracker telegram login <email>";
 /** MAIL-1: which account sends, or how to connect one */
 export function TelegramAccountNotice() {
   const account = useTelegramAccount();
+  const error = blockingError(account);
 
-  if (account.error) {
-    return <p className="text-sm text-danger">{errorMessage(account.error)}</p>;
+  if (error) {
+    return <p className="text-sm text-danger">{errorMessage(error)}</p>;
   }
   if (!account.data) return null;
   const { connected, name, username } = account.data;

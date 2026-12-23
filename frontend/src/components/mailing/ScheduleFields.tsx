@@ -1,4 +1,3 @@
-import { parseNumber } from "@/lib/applicationDraft";
 import { todayIso } from "@/lib/format";
 import { SCHEDULE_TYPE_LABELS } from "@/lib/labels";
 import { scheduleSummary, switchScheduleType } from "@/lib/mailingDraft";
@@ -8,6 +7,7 @@ import { SCHEDULE_TYPES, type Schedule } from "@/lib/types";
 import { Chip } from "../ui/Chip";
 import { Field } from "../ui/Field";
 import { Input } from "../ui/Input";
+import { NumberInput } from "../ui/NumberInput";
 
 type Props = {
   schedule: Schedule;
@@ -46,14 +46,12 @@ export function ScheduleFields({ schedule, onChange, error }: Props) {
       {schedule.type === "interval" ? (
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Каждые, дней">
-            <Input
-              type="number"
+            <NumberInput
               min={1}
               max={365}
-              value={schedule.every_days ?? ""}
-              onChange={(e) =>
-                update({ every_days: parseNumber(e.target.value) })
-              }
+              step={1}
+              value={schedule.every_days}
+              onChange={(every_days) => update({ every_days })}
             />
           </Field>
           <Field label="Начиная с">

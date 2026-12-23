@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { errorMessage } from "@/lib/api";
+import { blockingError } from "@/lib/loadState";
 import { useMailingSends } from "@/lib/mailingQueries";
 import { FormSection } from "../application/FormSection";
 import { Button } from "../ui/Button";
@@ -13,6 +14,7 @@ type Props = { mailingId: number };
 export function MailingLog({ mailingId }: Props) {
   const [page, setPage] = useState(1);
   const sends = useMailingSends(mailingId, page);
+  const error = blockingError(sends);
   const meta = sends.data?.meta;
 
   const pager =
@@ -42,10 +44,10 @@ export function MailingLog({ mailingId }: Props) {
 
   return (
     <FormSection title="Журнал" action={pager}>
-      {sends.error ? (
+      {error ? (
         <StateMessage
           kind="error"
-          text={errorMessage(sends.error)}
+          text={errorMessage(error)}
           onRetry={() => void sends.refetch()}
         />
       ) : !sends.data ? (

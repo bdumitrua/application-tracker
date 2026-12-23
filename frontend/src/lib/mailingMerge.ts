@@ -1,96 +1,119 @@
-import type { MailingDraft } from "./mailingDraft";
-import type { MailingChat, MailingChatInput } from "./types";
+import {
+  normalizeChat,
+  normalizeDraft,
+  type MailingDraft,
+} from "./mailingDraft";
+import type { MailingChatInput } from "./types";
 
 const isSame = (a: unknown, b: unknown) =>
   JSON.stringify(a) === JSON.stringify(b);
 
-/** `latest` with the values of `stored` where nothing changed since `sent` */
-function takeStored<T extends object>(
-  keys: (keyof T)[],
-  latest: T,
-  sent: T,
+/**
+ * `stored` with the fields of `draft` the user changed since `base`. A change
+ * that would not be sent (a space being typed) stays until the server's value
+ * differs. The keys keep the order of `stored`: forms are compared as JSON.
+ */
+function mergeFields<T extends object>(
+  draft: T,
+  base: T,
   stored: T,
+  normalize: (value: T) => T,
 ): T {
-  const merged = { ...latest };
-  for (const key of keys) {
-    if (isSame(latest[key], sent[key])) merged[key] = stored[key];
+  const [now, before, next] = [draft, base, stored].map(normalize) as [T, T, T];
+  const merged = { ...stored };
+  for (const key of Object.keys(stored) as (keyof T)[]) {
+    const isUntouched =
+      isSame(draft[key], base[key]) ||
+      (isSame(now[key], before[key]) && !isSame(next[key], before[key]));
+    if (!isUntouched) merged[key] = draft[key];
   }
   return merged;
 }
 
+const isSamePlace = (a: MailingChatInput, b: MailingChatInput) =>
+  a.peer_id === b.peer_id && a.topic_id === b.topic_id;
+
 /** A chat and a topic are in a mailing once, so they tell a chat without an id */
 const isSameChat = (a: MailingChatInput, b: MailingChatInput) =>
-  a.id !== undefined || b.id !== undefined
-    ? a.id === b.id
-    : a.peer_id === b.peer_id && a.topic_id === b.topic_id;
+  a.id !== undefined || b.id !== undefined ? a.id === b.id : isSamePlace(a, b);
 
-/** The chats of the answer in the order of the sent ones: new chats are created in that order */
+/** The stored chats in the order of the ones in `base`: new chats are created in that order */
 function answersOf(
-  sent: MailingChatInput[],
+  base: MailingChatInput[],
   stored: MailingChatInput[],
 ): (MailingChatInput | undefined)[] {
   const created = stored.filter(
-    (chat) => !sent.some((entry) => entry.id === chat.id),
+    (chat) => !base.some((entry) => entry.id === chat.id),
   );
-  return sent.map((chat) =>
+  return base.map((chat) =>
     chat.id === undefined
       ? created.shift()
       : stored.find((entry) => entry.id === chat.id),
   );
 }
 
-/**
- * The draft after a save: `sent` is the draft as it was sent, `stored` the one
- * of the answer. What the user changed meanwhile stays, the rest is as the
- * server stores it.
- */
-export function mergeSaved(
-  latest: MailingDraft,
-  sent: MailingDraft,
-  stored: MailingDraft,
-): MailingDraft {
-  const answers = answersOf(sent.chats, stored.chats);
-  const chats = latest.chats.map((chat) => {
-    const index = sent.chats.findIndex((entry) => isSameChat(entry, chat));
-    const before = sent.chats[index];
+/** Saved chats in the order of the server, the ones not saved yet after them */
+function inStoredOrder(
+  chats: MailingChatInput[],
+  stored: MailingChatInput[],
+): MailingChatInput[] {
+  const position = ({ id }: MailingChatInput) =>
+    id === undefined
+      ? stored.length
+      : stored.findIndex((entry) => entry.id === id);
+  return [...chats].sort((a, b) => position(a) - position(b));
+}
+
+function mergeChats(
+  draft: MailingChatInput[],
+  base: MailingChatInput[],
+  stored: MailingChatInput[],
+): MailingChatInput[] {
+  const answers = answersOf(base, stored);
+  const addedElsewhere = stored.filter((chat) => !answers.includes(chat));
+
+  const mergeChat = (chat: MailingChatInput): MailingChatInput[] => {
+    const index = base.findIndex((entry) => isSameChat(entry, chat));
+    const before = base[index];
+    if (!before) {
+      const twin = addedElsewhere.find((entry) => isSamePlace(entry, chat));
+      if (!twin) return [chat];
+      // added here too: what was set in the new row since counts as changed
+      const added = {
+        ...chat,
+        own_schedule: null,
+        delete_previous: false,
+        paused: false,
+      };
+      return [mergeFields(chat, added, twin, normalizeChat)];
+    }
     const answer = answers[index];
-    if (!before || !answer) return chat;
-    return takeStored(
-      Object.keys(answer) as (keyof MailingChatInput)[],
-      chat,
-      before,
-      answer,
-    );
-  });
-  return {
-    ...takeStored(
-      ["name", "format", "send_mode", "text", "files", "schedule"],
-      latest,
-      sent,
-      stored,
-    ),
-    chats,
+    if (answer) return [mergeFields(chat, before, answer, normalizeChat)];
+    // removed elsewhere: only a chat changed here stays, to be added anew
+    return isSame(normalizeChat(chat), normalizeChat(before))
+      ? []
+      : [{ ...chat, id: undefined }];
   };
+
+  const merged = draft.flatMap(mergeChat);
+  const missing = addedElsewhere.filter(
+    (chat) => !merged.some((entry) => entry.id === chat.id),
+  );
+  return inStoredOrder([...merged, ...missing], stored);
 }
 
 /**
- * The server pauses a chat after errors while the card is open: a pause the
- * user did not change since `base` follows it (MAIL-23).
+ * The draft of the card once the server has another mailing (MAIL-23, MAIL-38):
+ * what the user changed since `base` stays, the rest is as the server stores
+ * it. After a save `base` is the draft as it was sent.
  */
-export function followPauses(
+export function mergeMailing(
   draft: MailingDraft,
   base: MailingDraft,
-  server: Pick<MailingChat, "id" | "paused">[],
+  stored: MailingDraft,
 ): MailingDraft {
   return {
-    ...draft,
-    chats: draft.chats.map((chat) => {
-      if (chat.id === undefined) return chat;
-      const before = base.chats.find((entry) => entry.id === chat.id);
-      const now = server.find((entry) => entry.id === chat.id);
-      return now && before?.paused === chat.paused
-        ? { ...chat, paused: now.paused }
-        : chat;
-    }),
+    ...mergeFields(draft, base, stored, normalizeDraft),
+    chats: mergeChats(draft.chats, base.chats, stored.chats),
   };
 }

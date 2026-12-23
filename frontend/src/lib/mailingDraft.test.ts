@@ -131,6 +131,22 @@ describe("draftFromMailing", () => {
     const draft = draftFromMailing(mailing({}));
     expect(draft.chats[0]).toEqual(chat);
   });
+
+  it("MAIL-38 a post that went out leaves nothing to save", () => {
+    const before = mailing({});
+    const after = mailing({
+      status: "finished",
+      next_send_at: "2026-12-30T10:00:00Z",
+      last_sent_at: "2026-12-23T10:00:00Z",
+      can_delete: false,
+      chats: before.chats.map((entry) => ({
+        ...entry,
+        last_sent_at: "2026-12-23T10:00:00Z",
+        next_send_at: "2026-12-30T10:00:00Z",
+      })),
+    });
+    expect(draftFromMailing(after)).toEqual(draftFromMailing(before));
+  });
 });
 
 describe("switchScheduleType", () => {

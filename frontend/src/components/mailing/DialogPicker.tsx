@@ -1,6 +1,7 @@
 import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { errorMessage } from "@/lib/api";
+import { blockingError } from "@/lib/loadState";
 import { filterDialogs, isChatTaken } from "@/lib/mailingDraft";
 import { useTelegramDialogs } from "@/lib/mailingQueries";
 import type { MailingChatInput, TelegramDialog } from "@/lib/types";
@@ -41,6 +42,7 @@ export function DialogPicker({ isOpen, onOpenChange, chats, onPick }: Props) {
   const [query, setQuery] = useState("");
   const [forum, setForum] = useState<TelegramDialog | null>(null);
   const dialogs = useTelegramDialogs(isOpen);
+  const error = blockingError(dialogs);
 
   const handleOpenChange = (next: boolean) => {
     if (!next) {
@@ -72,10 +74,10 @@ export function DialogPicker({ isOpen, onOpenChange, chats, onPick }: Props) {
             handleOpenChange(false);
           }}
         />
-      ) : dialogs.error ? (
+      ) : error ? (
         <StateMessage
           kind="error"
-          text={errorMessage(dialogs.error)}
+          text={errorMessage(error)}
           onRetry={() => void dialogs.refetch()}
         />
       ) : !dialogs.data ? (
