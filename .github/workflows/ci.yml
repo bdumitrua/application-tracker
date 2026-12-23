@@ -11,12 +11,22 @@ permissions:
   contents: read
 
 jobs:
+  # Both parts of `make check` side by side. The cache keeps the compiled dependencies: they are many times larger than
+  # the tracker itself.
   backend:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [lint, test]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/application-tracker
+          key: go-${{ matrix.check }}-${{ hashFiles('Dockerfile', 'go.mod', 'go.sum') }}
       - run: docker build --target dev -t application-tracker-app .
-      - run: make check
+      - run: make ${{ matrix.check }}
 
   frontend:
     runs-on: ubuntu-latest

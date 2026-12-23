@@ -23,13 +23,13 @@ fmt:
 	$(RUN) golangci-lint fmt ./cmd/... ./internal/... ./deploy/...
 
 lint:
-	$(RUN) sh -c 'golangci-lint run $(PKG) && shellcheck deploy/install.sh'
+	$(RUN) sh -c 'golangci-lint run $(PKG) && shellcheck deploy/install.sh && go mod tidy -diff'
 
+# -count=1: a kept build cache must not answer for tests that did not run
 test:
-	$(RUN) go test $(if $(filter-out 0,$(RACE)),-race) $(PKG)
+	$(RUN) go test -count=1 $(if $(filter-out 0,$(RACE)),-race) $(PKG)
 
 check: lint test
-	$(RUN) go mod tidy -diff
 
 ui-install:
 	$(RUN_UI) npm ci

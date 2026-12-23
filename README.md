@@ -4,106 +4,103 @@
 
 # Application Tracker
 
-**A self-hosted tracker for a job search: every application, company and interview in one place.**
+**Трекер поиска работы на своём сервере: отклики, компании и собеседования в одном месте.**
 
 [![CI](https://github.com/bdumitrua/application-tracker/actions/workflows/ci.yml/badge.svg)](https://github.com/bdumitrua/application-tracker/actions/workflows/ci.yml)
 [![Go 1.26](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)](go.mod)
-[![SQLite](https://img.shields.io/badge/SQLite-one_file-003B57?logo=sqlite&logoColor=white)](#how-it-is-built)
+[![SQLite](https://img.shields.io/badge/SQLite-one_file-003B57?logo=sqlite&logoColor=white)](#как-устроен)
 [![License: MIT](https://img.shields.io/badge/license-MIT-7c6cf5)](LICENSE)
 
-**English** · [Русский](README.ru.md)
+**Русский** · [English](README.en.md)
 
-[Install](#install) · [Features](#features) · [Backups and updates](docs/install.md) · [Telegram](docs/telegram.md)
+[Установка](#установка) · [Возможности](#возможности) · [Копии и обновления](docs/install.md) · [Telegram](docs/telegram.md)
 
-<img src="docs/images/board.webp" alt="The board: applications as cards in the columns of their stages">
+<img src="docs/images/board.webp" alt="Доска: отклики карточками в колонках своих этапов">
 
 </div>
 
-One program with its data in one folder: no database server, no queue and no search engine to set up. The interface is
-in Russian, with a dark theme, and works on a phone.
+Одна программа, все данные в одной папке: не нужны ни сервер базы данных, ни очередь, ни поисковый движок. Интерфейс на
+русском, тема тёмная, работает и на телефоне.
 
-## Features
+## Возможности
 
-- **Board and table.** Your own stages, sources and custom fields; filters, sorting and a search over everything:
-  vacancies, notes, comments, contacts.
-- **Companies.** Contacts, notes and all applications to a company on one page.
-- **Actions.** Interviews, test tasks and follow-ups on a board and in a calendar, repeated ones too.
-- **Reminders in Telegram** from your own bot, before an action or at an exact time.
-- **Resume versions.** A history with the changes of the text, and which version went to which company.
-- **Import from hh.ru** with a bookmarklet: check the vacancy and add it with a button.
-- **Mailings.** Your resume in Telegram chats on a schedule, from your own account, with pauses between chats and a
-  daily limit.
-- **Several people** on one tracker: each sees only their own data.
+- **Доска и таблица.** Свои этапы, источники и поля; фильтры, сортировка и поиск по всему.
+- **Компании.** Контакты, заметки и все отклики в компанию на одной странице.
+- **Задачи.** Собеседования, тестовые и напоминания связаться: на доске и в календаре, в том числе повторяющиеся.
+- **Напоминания в Telegram** от своего бота.
+- **Версии резюме.** История изменений текста и какая версия куда ушла.
+- **Импорт с hh.ru** через закладку: проверьте вакансию и добавьте её кнопкой.
+- **Рассылки.** Резюме в чаты Telegram по расписанию со своего аккаунта, с паузами и дневным лимитом.
+- **Несколько человек** в одном трекере: каждый видит только своё.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/application.webp" alt="An application with its company, stage, notes and actions"></td>
-    <td width="50%"><img src="docs/images/calendar.webp" alt="The calendar with interviews, test tasks and a weekly action"></td>
+    <td width="50%"><img src="docs/images/application.webp" alt="Отклик: компания, этап, заметки и задачи"></td>
+    <td width="50%"><img src="docs/images/calendar.webp" alt="Календарь с собеседованиями, тестовыми и повторяющейся задачей"></td>
   </tr>
   <tr>
-    <td align="center">Everything about an application</td>
-    <td align="center">Interviews and tasks in a calendar</td>
+    <td align="center">Всё об отклике</td>
+    <td align="center">Собеседования и задачи в календаре</td>
   </tr>
   <tr>
-    <td><img src="docs/images/resume.webp" alt="A resume with the history of its versions"></td>
-    <td align="center"><img src="docs/images/phone.webp" width="190" alt="The board on a phone"></td>
+    <td><img src="docs/images/resume.webp" alt="Резюме с историей версий"></td>
+    <td align="center"><img src="docs/images/phone.webp" width="190" alt="Доска на телефоне"></td>
   </tr>
   <tr>
-    <td align="center">Resume versions</td>
-    <td align="center">The same board on a phone</td>
+    <td align="center">Версии резюме</td>
+    <td align="center">Та же доска на телефоне</td>
   </tr>
 </table>
 
-The people and companies in the pictures are invented.
+Люди и компании на картинках выдуманы.
 
-## Install
+## Установка
 
-You need a 64-bit Linux machine, amd64 or arm64, with Docker. A Raspberry Pi is enough.
+Нужна 64-битная машина с Linux (amd64 или arm64) и Docker.
 
 ```sh
 curl -fsSL https://github.com/bdumitrua/application-tracker/releases/latest/download/install.sh | sh
 ```
 
-The script asks for a folder, an address and an email, starts the tracker and prints a password. The address is either a
-domain, then Caddy gets the HTTPS certificate, or one in your home network, Tailscale or WireGuard.
+Скрипт спросит папку, адрес и email, запустит трекер и покажет пароль. Адрес: домен (HTTPS настроит Caddy) или адрес в
+домашней сети, Tailscale или WireGuard.
 
-| I want to | How |
+| Что нужно | Как |
 |---|---|
-| Update | Run the same command again with the same folder |
-| Back up | Stop the tracker and copy its folder: [the commands](docs/install.md) |
-| Add a person | `./tracker user create you@example.com` |
-| Change a password | `./tracker user password you@example.com` |
-| Get reminders, send mailings | [docs/telegram.md](docs/telegram.md) |
-| Run without Docker | [docs/install.md](docs/install.md#without-docker) |
+| Обновить | Запустить ту же команду с той же папкой |
+| Сделать копию | Остановить трекер и скопировать папку: [команды](docs/install.md) |
+| Добавить человека | `./tracker user create you@example.com` |
+| Сменить пароль | `./tracker user password you@example.com` |
+| Напоминания и рассылки | [docs/telegram.md](docs/telegram.md) |
+| Запустить без Docker | [docs/install.md](docs/install.md#without-docker) |
 
-## How it is built
+## Как устроен
 
-A Go server with SQLite and its full-text search; the React interface is built by Vite and embedded in the same binary.
-The container image takes about 40 MB.
+Сервер на Go с SQLite и его полнотекстовым поиском, интерфейс на React собран Vite и встроен в ту же программу. Образ
+занимает около 40 МБ.
 
-To develop, you need only Docker and make:
+Для разработки нужны только Docker и make:
 
 ```sh
-make image ui-install    # the toolchain images and the packages of the interface
-docker compose up -d     # the API on :8080, the interface with hot reload on :5173
+make image ui-install    # образы с инструментами и пакеты интерфейса
+docker compose up -d     # API на :8080, интерфейс с автообновлением на :5173
 docker compose exec app go run ./cmd/tracker user create you@example.com
 
-make check ui-check      # linters and tests
-make install             # install this checkout like a release
+make check ui-check      # линтеры и тесты
+make install             # установить эту копию кода как релиз
 ```
 
-[AGENTS.md](AGENTS.md) holds the working rules, [`.agents/memory/`](.agents/memory) the architecture, the decisions and
-the expected behavior of each area, [docs/todo.md](docs/todo.md) the backlog.
+Правила работы лежат в [AGENTS.md](AGENTS.md), архитектура, решения и ожидаемое поведение каждой части в
+[`.agents/memory/`](.agents/memory), планы в [docs/todo.md](docs/todo.md). Эти файлы и остальная документация на английском.
 
 <details>
-<summary>How to release</summary>
+<summary>Как выпустить релиз</summary>
 
-Push a tag `vX.Y.Z`: the workflow publishes the image, the binaries and the install script. GitHub creates the package of
-the image private: after the first release make it public in the settings of the package, or the install script cannot
-download it.
+Отправьте тег `vX.Y.Z`: GitHub Actions опубликует образ, программы и скрипт установки. Пакет с образом GitHub создаёт
+приватным: после первого релиза сделайте его публичным в настройках пакета, иначе скрипт установки не сможет его скачать.
 
 </details>
 
-## License
+## Лицензия
 
 [MIT](LICENSE)
