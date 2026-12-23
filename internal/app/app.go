@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/bdumitrua/application-tracker-go/internal/account"
+	"github.com/bdumitrua/application-tracker-go/internal/dictionary"
 	"github.com/bdumitrua/application-tracker-go/internal/httpx"
 	"github.com/bdumitrua/application-tracker-go/internal/webui"
 )
@@ -44,6 +45,7 @@ type App struct {
 	Accounts *account.Service
 
 	config  Config
+	conn    *sql.DB
 	auth    *account.HTTP
 	mux     *http.ServeMux
 	guarded []string
@@ -66,7 +68,7 @@ func New(config Config, conn *sql.DB) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &App{Accounts: accounts, config: config, mux: http.NewServeMux()}
+	a := &App{Accounts: accounts, config: config, conn: conn, mux: http.NewServeMux()}
 	a.auth = &account.HTTP{Accounts: accounts, Secure: public.Scheme == "https", ClientIP: a.clientIP}
 	a.routes()
 	return a, nil
@@ -77,6 +79,9 @@ func (a *App) routes() {
 	a.open("GET /health", func(w http.ResponseWriter, _ *http.Request) error { return httpx.NoContent(w) })
 	a.handle("POST /logout", a.auth.SignOut)
 	a.handle("GET /user", a.auth.Me)
+
+	// Resumes are not written yet: the list is empty until then
+	dictionary.New(a.conn, func(context.Context) (any, error) { return []any{}, nil }).Routes(a.handle)
 
 	a.mux.Handle("/", webui.New(a.config.UI))
 	a.mux.Handle("/api/", httpx.Handler(func(http.ResponseWriter, *http.Request) error { return httpx.ErrNotFound }))
