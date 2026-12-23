@@ -23,7 +23,10 @@ export function TelegramStatus({ isConfigured, children }: Props) {
       {isConfigured ? null : (
         <ol className="list-decimal pl-5 text-sm text-fg-muted">
           <li>Создайте бота у @BotFather и скопируйте токен.</li>
-          <li>Впишите TELEGRAM_BOT_TOKEN в .env и перезапустите трекер.</li>
+          <li>
+            Впишите токен в TRACKER_TELEGRAM_BOT_TOKEN в файле tracker.env и
+            перезапустите трекер.
+          </li>
           <li>Напишите боту /start.</li>
           <li>
             Узнайте свой chat id (например, у @userinfobot) и впишите его в поле

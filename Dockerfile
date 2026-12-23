@@ -30,10 +30,16 @@ COPY --from=frontend /src/frontend/dist/ ./frontend/dist/
 RUN --mount=type=cache,target=/root/.cache/go-build CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" \
     go build -trimpath -buildvcs=false \
     -ldflags "-s -w -X github.com/bdumitrua/application-tracker-go/internal/version.Version=$VERSION" \
-    -o /out/tracker ./cmd/tracker
+    -o /out/tracker ./cmd/tracker && mkdir /out/data
+
+# Only the binary, for the release files
+FROM scratch AS binary
+COPY --from=build /out/tracker /tracker
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/tracker /tracker
+# A new volume takes the owner of this folder, so the tracker may write to it
+COPY --from=build --chown=65532:65532 --chmod=700 /out/data /data
 USER 65532:65532
 ENV TRACKER_LISTEN=0.0.0.0:8080 TRACKER_DATA=/data
 VOLUME /data

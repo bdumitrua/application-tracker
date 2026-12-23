@@ -1,24 +1,29 @@
-# The Go checks run in the toolchain image (stage "dev" of the Dockerfile), so nothing is installed on the machine.
-# RACE=0 leaves out the race detector where it cannot start (.agents/memory/checks.md).
+# The checks run in the toolchain images (stages "dev" and "frontend-dev" of the Dockerfile), so nothing but Docker is
+# needed on the machine. RACE=0 leaves out the race detector where it cannot start (.agents/memory/checks.md).
 RACE ?= 1
 PKG ?= ./...
 IMAGE := application-tracker-go-app
+UI_IMAGE := application-tracker-go-frontend
+RELEASE_IMAGE := application-tracker-go:local
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 CACHE := $(HOME)/.cache/application-tracker-go
 
 RUN = mkdir -p $(CACHE) && docker run --rm --user "$$(id -u):$$(id -g)" -e HOME=/tmp \
 	-e GOMODCACHE=/cache/mod -e GOCACHE=/cache/build -e GOLANGCI_LINT_CACHE=/cache/lint \
 	-v "$(CACHE):/cache" -v "$(CURDIR):/src" -w /src $(IMAGE)
+RUN_UI = docker run --rm --user "$$(id -u):$$(id -g)" -e HOME=/tmp -v "$(CURDIR)/frontend:/src/frontend" $(UI_IMAGE)
 
-.PHONY: image fmt lint test check build
+.PHONY: image fmt lint test check ui-install ui-check build install
 
 image:
 	docker build --target dev -t $(IMAGE) .
+	docker build --target frontend-dev -t $(UI_IMAGE) .
 
 fmt:
-	$(RUN) golangci-lint fmt ./cmd/... ./internal/...
+	$(RUN) golangci-lint fmt ./cmd/... ./internal/... ./deploy/...
 
 lint:
-	$(RUN) golangci-lint run $(PKG)
+	$(RUN) sh -c 'golangci-lint run $(PKG) && shellcheck deploy/install.sh'
 
 test:
 	$(RUN) go test $(if $(filter-out 0,$(RACE)),-race) $(PKG)
@@ -26,6 +31,16 @@ test:
 check: lint test
 	$(RUN) go mod tidy -diff
 
+ui-install:
+	$(RUN_UI) npm ci
+
+ui-check:
+	$(RUN_UI) sh -c 'npx tsc --noEmit && npx oxlint src && npx prettier --check src && npx vitest run'
+
+# The release image of this checkout
 build:
-	cd frontend && npm run build
-	CGO_ENABLED=0 go build -trimpath -o bin/tracker ./cmd/tracker
+	docker build --build-arg VERSION="$(VERSION)" -t $(RELEASE_IMAGE) .
+
+# Installs this checkout instead of a published release
+install: build
+	TRACKER_IMAGE=$(RELEASE_IMAGE) sh deploy/install.sh

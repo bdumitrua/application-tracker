@@ -58,30 +58,46 @@ type Env struct {
 	Clock *Clock
 	// Dir is the data folder.
 	Dir string
+
+	config app.Config
 }
 
 // New starts an instance on Monday 2026-01-05 12:00 UTC; options change its config first.
 func New(t *testing.T, options ...func(*app.Config)) *Env {
 	t.Helper()
 	env := &Env{Clock: &Clock{now: time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC)}, Dir: t.TempDir()}
-	conn, err := db.Open(context.Background(), env.Dir)
-	if err != nil {
-		t.Fatalf("open the database: %v", err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	env.DB = conn
-	config := app.Config{
+	env.config = app.Config{
 		DataDir: env.Dir, PublicURL: PublicURL, Now: env.Clock.Now, PasswordCost: bcrypt.MinCost,
 		UI: fstest.MapFS{"index.html": {Data: []byte("<!doctype html>")}},
 	}
 	for _, option := range options {
-		option(&config)
+		option(&env.config)
 	}
-	env.App, err = app.New(config, conn)
+	env.start(t)
+	return env
+}
+
+// start opens the instance in its data folder.
+func (e *Env) start(t *testing.T) {
+	t.Helper()
+	conn, err := db.Open(context.Background(), e.Dir)
 	if err != nil {
+		t.Fatalf("open the database: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	e.DB = conn
+	if e.App, err = app.New(e.config, conn); err != nil {
 		t.Fatalf("build the app: %v", err)
 	}
-	return env
+}
+
+// Restart stops the instance and starts it again on the same data; its clients keep their cookies.
+func (e *Env) Restart(t *testing.T) {
+	t.Helper()
+	if err := e.DB.Close(); err != nil {
+		t.Fatalf("close the database: %v", err)
+	}
+	e.start(t)
 }
 
 // AddUser creates an account with Password.

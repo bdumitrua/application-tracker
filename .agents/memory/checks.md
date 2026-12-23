@@ -11,7 +11,7 @@
 | Types | `npx tsc --noEmit` | `frontend/` |
 | Format, lint | `npx prettier --check <files>`, `npx oxlint <files>` | `frontend/` |
 | Tests | `npx vitest run` | `frontend/` |
-| Installer | `shellcheck` on the script, then `go test ./internal/installer` | root |
+| Installer | `shellcheck deploy/install.sh`, then `go test ./deploy` (Docker and network tools are stand-ins) | root |
 
 - With the owner's check scripts: `check.sh --fix <files>` after a subtask,
   `check.sh --full` once at the end of the task. They run in one-off
@@ -35,4 +35,8 @@ the owner.
   UI on `127.0.0.1:8080`; `npm run dev` in `frontend/` serves the UI with hot
   reload and passes `/api` on to it.
 - First account: `go run ./cmd/tracker user create you@example.com --data ./data`.
-- Live checks use their own data folder and account, never `./data`.
+- Live checks use their own data folder and account, never the `data` folder of
+  the checkout.
+- The installer live: `make build`, then the script with `TRACKER_IMAGE` set, a
+  temporary folder and `127.0.0.1` as the address. One machine holds one
+  install: the Compose project name is fixed.

@@ -2,7 +2,7 @@ import { CircleAlert, CircleCheck } from "lucide-react";
 import { errorMessage } from "@/lib/api";
 import { useTelegramAccount } from "@/lib/mailingQueries";
 
-const LOGIN_COMMAND = "tracker telegram login <email>";
+const LOGIN_COMMAND = "./tracker telegram login <email>";
 
 /** MAIL-1: which account sends, or how to connect one */
 export function TelegramAccountNotice() {
@@ -31,8 +31,9 @@ export function TelegramAccountNotice() {
         Аккаунт Telegram не подключён, рассылки не отправляются
       </p>
       <p className="text-fg-muted">
-        Впишите TELEGRAM_API_ID и TELEGRAM_API_HASH (с my.telegram.org) в .env
-        трекера и войдите в аккаунт командой:
+        Впишите TRACKER_TELEGRAM_API_ID и TRACKER_TELEGRAM_API_HASH (с
+        my.telegram.org) в файл tracker.env, перезапустите трекер и войдите в
+        аккаунт командой в его папке:
       </p>
       <code className="rounded-lg bg-surface-2 px-2 py-1.5 font-mono text-xs wrap-anywhere select-all">
         {LOGIN_COMMAND}

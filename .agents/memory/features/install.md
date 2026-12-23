@@ -8,3 +8,12 @@ INST-2 run again on an existing install → the new version starts, data and pas
 INST-3 no Docker, a busy port, a malformed email → a clear message, no half-made install left behind
 INST-4 `tracker serve --data <dir>` without Docker → the whole app from one file and one data folder
 INST-5 restart → data, sessions and planned sends survive; missed ones follow MAIL-16 and are never sent later
+INST-6 [manual] domain mode → Caddy gets a certificate and passes the client address on; a release holds the script, the image and the binaries
+
+## Why
+2026-12-23 the script is modeled on the installer of another project of the owner, under MIT here (owner)
+2026-12-23 the image is downloaded before any file is written, so a failed download changes nothing (INST-3)
+2026-12-23 domain mode trusts every private address as a proxy: the tracker publishes no port there, only Caddy reaches it
+
+## Code
+deploy/install.sh, deploy/install_test.go, Dockerfile, .github/workflows/release.yml (fills in the version)
