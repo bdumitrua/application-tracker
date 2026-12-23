@@ -13,6 +13,7 @@ import {
 import { useSaveMailing, useUploadMailingFile } from "@/lib/mailingQueries";
 import { toast } from "@/lib/toast";
 import type { Mailing, MailingChatInput } from "@/lib/types";
+import { uploadAll } from "@/lib/uploads";
 
 /** The API keys errors like "chats.0.own_schedule.date": keep the first message of each */
 function firstMessages(error: unknown): Record<string, string> {
@@ -37,6 +38,7 @@ export function useMailingForm(mailing: Mailing | null) {
     JSON.stringify(inputFromDraft(draft)),
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [uploadingBatches, setUploadingBatches] = useState(0);
   const upload = useUploadMailingFile();
   const saveMailing = useSaveMailing(mailing?.id ?? null);
   const input = inputFromDraft(draft);
@@ -61,9 +63,26 @@ export function useMailingForm(mailing: Mailing | null) {
       chats: previous.chats.filter((_, i) => i !== index),
     }));
 
+  const uploadBatch = async (files: File[]) => {
+    // the mutation's own isPending follows only the last of parallel calls
+    setUploadingBatches((count) => count + 1);
+    const { uploaded, failed } = await uploadAll(files, (file) =>
+      upload.mutateAsync(file),
+    );
+    setUploadingBatches((count) => count - 1);
+    if (uploaded.length > 0)
+      setDraft((previous) => ({
+        ...previous,
+        files: [...previous.files, ...uploaded],
+      }));
+    for (const { file, error } of failed)
+      toast.error(`«${file.name}»: ${errorMessage(error)}`);
+  };
+
   /** Several picked at once count against the limit one after another */
   const addFiles = (picked: File[]) => {
     let attached = draft.files.length;
+    const accepted: File[] = [];
     for (const file of picked) {
       const rejection = fileRejection(file.size, attached, MAX_MAILING_FILES);
       if (rejection) {
@@ -71,17 +90,9 @@ export function useMailingForm(mailing: Mailing | null) {
         continue;
       }
       attached += 1;
-      // mutate() would report only the last of parallel calls
-      void upload.mutateAsync(file).then(
-        (uploaded) =>
-          setDraft((previous) => ({
-            ...previous,
-            files: [...previous.files, uploaded],
-          })),
-        (error: unknown) =>
-          toast.error(`«${file.name}»: ${errorMessage(error)}`),
-      );
+      accepted.push(file);
     }
+    if (accepted.length > 0) void uploadBatch(accepted);
   };
 
   /** Album order: the file swaps places with its neighbour */
@@ -129,7 +140,7 @@ export function useMailingForm(mailing: Mailing | null) {
     removeFile,
     save,
     isDirty: JSON.stringify(input) !== saved,
-    isUploading: upload.isPending,
+    isUploading: uploadingBatches > 0,
     isSaving: saveMailing.isPending,
   };
 }
