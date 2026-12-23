@@ -203,9 +203,16 @@ func (s *Service) upload(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	file.ID, err = db.Insert(ctx, s.conn, "resume_files", map[string]any{
-		"user_id": account.Current(ctx).ID, "resume_id": id, "name": file.Name, "path": file.Path, "size": file.Size,
-		"created_at": db.Time(s.now()),
+	err = db.InTx(ctx, s.conn, func(tx *sql.Tx) error {
+		// It may have been deleted during a slow upload
+		if _, err := find(ctx, tx, id); err != nil {
+			return err
+		}
+		file.ID, err = db.Insert(ctx, tx, "resume_files", map[string]any{
+			"user_id": account.Current(ctx).ID, "resume_id": id, "name": file.Name, "path": file.Path, "size": file.Size,
+			"created_at": db.Time(s.now()),
+		})
+		return err
 	})
 	if err != nil {
 		s.store.Remove(file.Path)

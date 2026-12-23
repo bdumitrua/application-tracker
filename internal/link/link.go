@@ -25,13 +25,14 @@ var trackingPrefixes = []string{"utm_", "pk_", "mtm_"}
 
 // Clean removes the tracking parameters of a link and leaves everything else as it was written.
 func Clean(link string) string {
-	address, rest, found := strings.Cut(link, "?")
+	// A "?" after "#" belongs to the page itself: some sites keep the address of a vacancy there
+	page := len(link)
+	if at := strings.Index(link, "#"); at >= 0 {
+		page = at
+	}
+	address, query, found := strings.Cut(link[:page], "?")
 	if !found {
 		return link
-	}
-	query, fragment, found := strings.Cut(rest, "#")
-	if found {
-		fragment = "#" + fragment
 	}
 	// Split by hand: encoding a parsed query again would rewrite the parameters that stay
 	kept := slices.DeleteFunc(strings.Split(query, "&"), func(pair string) bool {
@@ -41,7 +42,7 @@ func Clean(link string) string {
 	if len(kept) > 0 {
 		address += "?" + strings.Join(kept, "&")
 	}
-	return address + fragment
+	return address + link[page:]
 }
 
 func isTracking(name string) bool {

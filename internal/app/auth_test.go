@@ -2,11 +2,14 @@ package app_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -151,6 +154,42 @@ func TestAUTH_16_AChangedPasswordEndsTheSessions(t *testing.T) {
 	client.Get(t, "/user").Want(t, http.StatusUnauthorized)
 	other.Get(t, "/user").Want(t, http.StatusOK)
 	signIn(t, env.Guest(), owner, "another password").Want(t, http.StatusOK)
+}
+
+func TestAUTH_9_OneEmailIsTakenOnce(t *testing.T) {
+	env := apptest.New(t)
+	var created atomic.Int32
+	var commands sync.WaitGroup
+	for range 8 {
+		commands.Go(func() {
+			_, err := env.App.Accounts.Create(context.Background(), owner, apptest.Password)
+			if err == nil {
+				created.Add(1)
+			} else if !errors.Is(err, account.ErrEmailTaken) {
+				t.Errorf("error = %v, want %v", err, account.ErrEmailTaken)
+			}
+		})
+	}
+	commands.Wait()
+	want(t, "accounts", created.Load(), 1)
+}
+
+func TestAUTH_16_ALongWriteDoesNotEndTheReads(t *testing.T) {
+	env := apptest.New(t)
+	client := env.SignedIn(t, owner)
+	env.Clock.Add(2 * time.Hour)
+	writing, err := env.DB.BeginTx(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The session waits for its renewal, which is not worth an error
+	client.Get(t, "/dictionaries").Want(t, http.StatusOK)
+	if err := writing.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if cookie := client.Get(t, "/dictionaries").Want(t, http.StatusOK).Header.Get("Set-Cookie"); cookie == "" {
+		t.Fatal("the session was not prolonged by the next request")
+	}
 }
 
 func TestTheSessionCookieIsForHTTPSWhenTheInstanceIs(t *testing.T) {

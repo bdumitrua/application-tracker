@@ -74,9 +74,12 @@ func (s *Service) Create(ctx context.Context, email, password string) (User, err
 	user := User{Email: email}
 	err = db.InTx(ctx, s.conn, func(tx *sql.Tx) error {
 		now := db.Time(s.now())
-		err := tx.QueryRowContext(ctx,
-			`INSERT INTO users (email, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?) RETURNING id`,
-			email, hash, now, now).Scan(&user.ID)
+		err := tx.QueryRowContext(ctx, `INSERT INTO users (email, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?)
+			ON CONFLICT (email) DO NOTHING RETURNING id`, email, hash, now, now).Scan(&user.ID)
+		if errors.Is(err, sql.ErrNoRows) {
+			// Another command took it while the password was being hashed
+			return ErrEmailTaken
+		}
 		if err != nil {
 			return fmt.Errorf("add an account: %w", err)
 		}

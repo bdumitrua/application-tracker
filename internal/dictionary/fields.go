@@ -46,6 +46,13 @@ type Option struct {
 	UsageCount int    `json:"usage_count"`
 }
 
+// readsAs tells whether the values of two states of a field read the same, so that the index of the records stays as it is.
+func (f *Field) readsAs(other *Field) bool {
+	return f.Name == other.Name && slices.EqualFunc(f.Options, other.Options, func(a, b *Option) bool {
+		return a.ID == b.ID && a.Label == b.Label
+	})
+}
+
 // scopeTables tells where the values of a scope are and which of their owners the user still sees.
 var scopeTables = map[string]struct{ values, owner, visible, records string }{
 	"application": {
@@ -194,7 +201,12 @@ func (s *Service) saveField(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		err = reindexed(ctx, tx, saved, func() error { return syncOptions(ctx, tx, saved, current, wanted) })
+		change := func() error { return syncOptions(ctx, tx, saved, current, wanted) }
+		if current.readsAs(wanted) {
+			err = change()
+		} else {
+			err = reindexed(ctx, tx, saved, change)
+		}
 		if err != nil {
 			return err
 		}

@@ -107,6 +107,64 @@ func TestSRCH_7_IndexFollowsTheRecords(t *testing.T) {
 	wantIDs(t, client, found("applications", "омега"))
 }
 
+func TestSRCH_7_EveryRenameUpdatesTheApplicationsThatShowIt(t *testing.T) {
+	client := apptest.New(t).SignedIn(t, owner)
+	resume, company := add(t, client, "/resumes", object{"name": "Бэкенд"}), addCompany(t, client, "Альфа")
+	field := add(t, client, "/custom-fields", object{
+		"name": "Уровень", "type": "select", "scope": "application", "options": []object{{"label": "Старший"}},
+	})
+	id := addApplication(t, client, company, "Go", object{
+		"source_id": 2, "resume_ids": []int64{resume}, "field_values": object{fmt.Sprint(field): 1},
+	})
+	fieldAs := func(name, option string) object {
+		return object{"name": name, "type": "select", "options": []object{{"id": 1, "label": option}}}
+	}
+	// Each rename is alone, so no other save brings the index up to date for it
+	for _, one := range []struct {
+		method, path string
+		body         object
+		before, now  string
+	}{
+		{http.MethodPost, fmt.Sprintf("/resumes/%d/versions", resume), object{"name": "Архитектор"}, "бэкенд", "архитектор"},
+		{http.MethodPut, "/sources/2", object{"name": "Ярмарка"}, "linkedin", "ярмарка"},
+		{http.MethodPut, fmt.Sprintf("/companies/%d", company), object{"name": "Омега"}, "альфа", "омега"},
+		{http.MethodPut, fmt.Sprintf("/custom-fields/%d", field), fieldAs("Грейд", "Старший"), "уровень", "грейд"},
+		{http.MethodPut, fmt.Sprintf("/custom-fields/%d", field), fieldAs("Грейд", "Главный"), "старший", "главный"},
+	} {
+		wantIDs(t, client, found("applications", one.before), id)
+		if code := client.Do(t, one.method, one.path, one.body).Code; code != http.StatusOK && code != http.StatusCreated {
+			t.Fatalf("%s %s = %d", one.method, one.path, code)
+		}
+		wantIDs(t, client, found("applications", one.before))
+		wantIDs(t, client, found("applications", one.now), id)
+	}
+}
+
+func TestSRCH_9_LettersWrittenInTwoPartsAreTheSameLetters(t *testing.T) {
+	env := apptest.New(t)
+	client := env.SignedIn(t, owner)
+	// A Mac writes й and ё in the names of files as a letter and a mark
+	parts := "И\u0306огурт еще\u0308"
+	id := addCompany(t, client, parts)
+	for _, text := range []string{"йогурт", "ещё", parts} {
+		wantIDs(t, client, found("companies", text), id)
+	}
+	put(t, client, fmt.Sprintf("/companies/%d", id), object{"name": "Йогурт ещё"}).Want(t, http.StatusOK)
+	client.Post(t, "/companies", object{"name": parts}).Want(t, http.StatusUnprocessableEntity).
+		WantJSON(t, refusal("name", "Компания с таким названием уже есть"))
+	// A link stays as it was written
+	link := "https://example.com/и\u0306"
+	want(t, "website", show(t, client, fmt.Sprintf("/companies/%d", add(t, client, "/companies", object{"name": "Бета", "website": link})))["website"], link)
+
+	exec(t, env, `UPDATE companies SET about = ? WHERE id = ?`, parts, id)
+	if _, _, err := search.Rebuild(context.Background(), env.DB); err != nil {
+		t.Fatal(err)
+	}
+	var listed []struct{ Highlight map[string][]string }
+	client.Get(t, found("companies", "йогурт")).Want(t, http.StatusOK).Into(t, &listed)
+	want(t, "highlight of an older record", listed[0].Highlight["about"], "[\u0001Йогурт\u0002 ещё]")
+}
+
 func TestSRCH_8_RebuildTwiceGivesTheSameIndex(t *testing.T) {
 	env := apptest.New(t)
 	client := env.SignedIn(t, owner)

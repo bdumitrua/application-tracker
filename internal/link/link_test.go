@@ -25,7 +25,11 @@ func TestTrackingParametersAreRemoved(t *testing.T) {
 			"https://example.com/s?q=php%20dev&tags[]=a&utm_term=x",
 			"https://example.com/s?q=php%20dev&tags[]=a",
 		},
-		"no query": {"https://example.com/jobs", "https://example.com/jobs"},
+		"a page after # keeps its parameters": {
+			"https://example.com/?utm_source=x#/jobs?from=search&id=5", "https://example.com/#/jobs?from=search&id=5",
+		},
+		"no query but a page after #": {"https://example.com/#/jobs?ref=2", "https://example.com/#/jobs?ref=2"},
+		"no query":                    {"https://example.com/jobs", "https://example.com/jobs"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := link.Clean(urls[0]); got != urls[1] {

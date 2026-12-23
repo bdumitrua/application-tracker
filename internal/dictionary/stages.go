@@ -128,12 +128,18 @@ func (s *Service) saveSource(w http.ResponseWriter, r *http.Request) error {
 		if err := CheckName(ctx, tx, "sources", name, id); err != nil {
 			return err
 		}
+		keepsName, err := db.Exists(ctx, tx, `SELECT 1 FROM sources WHERE id = ? AND name = ?`, id, name)
+		if err != nil {
+			return err
+		}
 		saved, err := Save(ctx, tx, "sources", id, map[string]any{"name": name, "name_key": db.Fold(name)})
 		if err != nil {
 			return err
 		}
-		if err := search.Applications.SyncWhere(ctx, tx, withSource, saved); err != nil {
-			return err
+		if !keepsName {
+			if err := search.Applications.SyncWhere(ctx, tx, withSource, saved); err != nil {
+				return err
+			}
 		}
 		return tx.QueryRowContext(ctx, sourceQuery+` AND id = ?`, userID, saved).Scan(source.columns()...)
 	})
@@ -176,6 +182,10 @@ func Save(ctx context.Context, tx *sql.Tx, table string, id int64, values map[st
 		}
 		values["user_id"], values["position"] = userID, position
 		return db.Insert(ctx, tx, table, values)
+	}
+	// It may have been deleted since the request came
+	if err := owns(ctx, tx, table, id); err != nil {
+		return 0, err
 	}
 	return id, db.Update(ctx, tx, table, id, values)
 }

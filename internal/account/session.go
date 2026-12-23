@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -22,6 +23,7 @@ const (
 	SessionLife = 30 * 24 * time.Hour
 	// A session is prolonged at most this often, so that reading pages does not write to the database.
 	renewAfter = time.Hour
+	renewWait  = time.Second
 )
 
 // Refusals of the sign-in.
@@ -101,10 +103,14 @@ func (s *Service) BySession(ctx context.Context, token string) (user User, renew
 	if now.Sub(used) < renewAfter {
 		return user, false, nil
 	}
-	_, err = s.conn.ExecContext(ctx, `UPDATE sessions SET last_used_at = ?, expires_at = ? WHERE token_hash = ?`,
+	// A long write of another request may hold the database: this one goes on, and the next one prolongs the session
+	brief, cancel := context.WithTimeout(ctx, renewWait)
+	defer cancel()
+	_, err = s.conn.ExecContext(brief, `UPDATE sessions SET last_used_at = ?, expires_at = ? WHERE token_hash = ?`,
 		db.Time(now), db.Time(now.Add(SessionLife)), hashToken(token))
 	if err != nil {
-		return User{}, false, fmt.Errorf("prolong a session: %w", err)
+		slog.WarnContext(ctx, "a session was not prolonged", "error", err)
+		return user, false, nil
 	}
 	return user, true, nil
 }

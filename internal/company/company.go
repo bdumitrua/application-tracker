@@ -165,6 +165,10 @@ func (s *Service) Save(ctx context.Context, tx *sql.Tx, id int64, data Data) (in
 	if taken {
 		return 0, httpx.Refuse("name", "Компания с таким названием уже есть")
 	}
+	keepsName, err := db.Exists(ctx, tx, `SELECT 1 FROM companies WHERE id = ? AND name = ?`, id, *data.Name)
+	if err != nil {
+		return 0, err
+	}
 	columns := map[string]any{
 		"name": *data.Name, "name_key": db.Fold(*data.Name), "website": data.Website, "country": data.Country,
 		"city": data.City, "about": data.About, "notes": data.Notes, "updated_at": now,
@@ -184,8 +188,8 @@ func (s *Service) Save(ctx context.Context, tx *sql.Tx, id int64, data Data) (in
 	if err := fields.Company.Save(ctx, tx, id, data.FieldValues); err != nil {
 		return 0, err
 	}
-	if err := search.Companies.Sync(ctx, tx, id); err != nil {
-		return 0, err
+	if err := search.Companies.Sync(ctx, tx, id); err != nil || keepsName {
+		return id, err
 	}
 	// Applications are found by the name of their company
 	return id, search.Applications.SyncWhere(ctx, tx, `SELECT id FROM applications WHERE company_id = ? AND deleted_at IS NULL`, id)

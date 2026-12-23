@@ -89,6 +89,8 @@ func TestRES_3_ApplicationKeepsTheVersionItWasSentWith(t *testing.T) {
 		bound += fmt.Sprintf("%v@%v ", one.(object)["id"], one.(object)["version_number"])
 	}
 	want(t, "bound versions", bound, "1@1 2@2 ")
+	client.Post(t, fmt.Sprintf("/resumes/%d/versions", second), object{"name": "Архитектор"}).Want(t, http.StatusCreated)
+	wantIDs(t, client, found("applications", "архитектор"), id)
 	wantIDs(t, client, fmt.Sprintf("/applications?resume[]=%d", second), id)
 	wantIDs(t, client, found("applications", "новое"), id)
 }

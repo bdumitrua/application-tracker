@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // Limits of the texts a user types, in characters.
@@ -83,12 +85,14 @@ func (in *Input) Required(field, label string) bool {
 	return false
 }
 
-// Text reads a string of at most limit characters.
+// Text reads a string of at most limit characters. A letter sent as a letter and a mark (й, ё) becomes one character, or
+// the search and the comparison of names would take it for another text.
 func (in *Input) Text(field, label string, limit int) *string {
 	switch value := in.Value(field).(type) {
 	case nil:
 		return nil
 	case string:
+		value = norm.NFC.String(value)
 		if utf8.RuneCountInString(value) > limit {
 			in.Failf(field, "Поле «%s» должно быть не длиннее %d символов.", label, limit)
 			return nil
@@ -110,7 +114,7 @@ func (in *Input) Line(field, label string) string {
 	return ""
 }
 
-// URL reads an absolute http or https link.
+// URL reads an absolute http or https link and leaves it as it was written.
 func (in *Input) URL(field, label string) *string {
 	text := in.Text(field, label, MaxURL)
 	if text == nil {
@@ -120,6 +124,7 @@ func (in *Input) URL(field, label string) *string {
 		in.Failf(field, "Поле «%s» должно быть корректной ссылкой.", label)
 		return nil
 	}
+	*text, _ = in.Value(field).(string)
 	return text
 }
 

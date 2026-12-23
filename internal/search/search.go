@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"strings"
 
+	"golang.org/x/text/unicode/norm"
+
 	"github.com/bdumitrua/application-tracker-go/internal/db"
 )
 
@@ -134,7 +136,8 @@ func (k *Kind) texts(ctx context.Context, conn db.Querier, ids []int64) (map[int
 		if found[id] == nil {
 			found[id] = map[string][]string{}
 		}
-		found[id][name] = append(found[id][name], text)
+		// Records written before the input was brought to this form may still have a letter as a letter and a mark
+		found[id][name] = append(found[id][name], norm.NFC.String(text))
 		return nil
 	})
 	if err != nil {

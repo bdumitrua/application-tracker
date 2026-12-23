@@ -8,6 +8,7 @@ import (
 
 	"github.com/kljensen/snowball/english"
 	"github.com/kljensen/snowball/russian"
+	"golang.org/x/text/unicode/norm"
 )
 
 // The marks around a match in a highlight; the interface turns them into markup.
@@ -76,7 +77,7 @@ type query struct {
 
 func (s stemmer) query(text string) *query {
 	found := &query{}
-	for _, one := range tokens(text) {
+	for _, one := range tokens(norm.NFC.String(text)) {
 		found.words, found.stems = append(found.words, one.word), append(found.stems, s.stem(one.word))
 	}
 	if len(found.words) == 0 {

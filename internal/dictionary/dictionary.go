@@ -93,7 +93,7 @@ func (s *Service) reorder(table string) httpx.Handler {
 		ctx := r.Context()
 		err = db.InTx(ctx, s.conn, func(tx *sql.Tx) error {
 			for position, id := range ids {
-				err := s.owns(ctx, tx, table, id)
+				err := owns(ctx, tx, table, id)
 				if errors.Is(err, httpx.ErrNotFound) {
 					// Deleted in another tab, or not this account's
 					continue
@@ -123,10 +123,10 @@ func (s *Service) itemID(r *http.Request, table string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return id, s.owns(r.Context(), s.conn, table, id)
+	return id, owns(r.Context(), s.conn, table, id)
 }
 
-func (s *Service) owns(ctx context.Context, conn db.Querier, table string, id int64) error {
+func owns(ctx context.Context, conn db.Querier, table string, id int64) error {
 	var found int
 	err := conn.QueryRowContext(ctx, `SELECT count(*) FROM `+table+` WHERE id = ? AND user_id = ?`,
 		id, account.Current(ctx).ID).Scan(&found)

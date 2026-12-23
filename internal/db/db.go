@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/pressly/goose/v3"
+	"golang.org/x/text/unicode/norm"
 	"modernc.org/sqlite"
 )
 
@@ -162,9 +163,9 @@ func InTx(ctx context.Context, conn *sql.DB, work func(tx *sql.Tx) error) error 
 	return nil
 }
 
-// Fold is the form in which names are compared: two names that differ only in case are the same name.
+// Fold is the form in which names are compared: two names that look the same or differ only in case are the same name.
 func Fold(text string) string {
-	return strings.ToLower(strings.TrimSpace(text))
+	return strings.ToLower(norm.NFC.String(strings.TrimSpace(text)))
 }
 
 // Time formats a moment the way every timestamp column stores it; the API returns the same text.
