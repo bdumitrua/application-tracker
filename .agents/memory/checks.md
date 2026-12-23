@@ -18,8 +18,8 @@
   containers of the images `application-tracker-app` (root module) and
   `application-tracker-frontend`.
 - `make lint`, `make test`, `make check` run the Go part. `make test RACE=0`
-  leaves out the race detector: it cannot start on a kernel with 39-bit
-  addresses (64-bit Raspberry Pi OS). CI runs it on amd64.
+  leaves out the race detector: it cannot start on an arm64 kernel with 39-bit
+  addresses. CI runs it on amd64.
 - The Go toolchain and the linter version are pinned in the `dev` stage of
   the `Dockerfile`.
 
