@@ -173,7 +173,7 @@ ActionInput: `type`*, `title`* (≤255), `progress` (create default planned),
 `application_id` (live application; its company is bound and `company_id` is
 ignored), `company_id` (live company), `date` (required except for `other`,
 «Укажите дату.»; with a recurrence «Для повтора нужна дата.»), `time` (H:i;
-interviews: «Для интервью нужно указать время.»), `duration_minutes`
+interviews: «Для собеседования нужно указать время.»), `duration_minutes`
 (1..1440, interviews only), `details` (keys of the type; others dropped),
 `notes` (≤16000), `contact_ids` (contacts of the bound company, else 422 on
 `contact_ids` «Контакт не относится к компании задачи.»), `reminders` (≤5;

@@ -4,6 +4,20 @@ Concrete dated actions around a job search — interview («Собеседова
 test task, reach out, follow-up, other — bound to an application, a company, or nothing. API shapes:
 [../api.md](../api.md).
 
+## Criteria
+
+ACT-1 an action keeps every field; the details have exactly the keys of the type, values of fields limited to other types are dropped, an application brings its own company
+ACT-2 a wrong field → 422 on it: no date for a dated type, no time for an interview, a repeat without a date or weekdays, a contact of another company, a reminder with none or both kinds, over 5 reminders
+ACT-3 the list goes by date (undated last), all-day first, then id; filters of `api.md`; actions of a deleted application or company are hidden with their files
+ACT-4 the next date of a series: rule date after the instance's one, not before today, none past `until` or `count`; a monthly series clamps to short months and returns to its day
+ACT-5 closing an instance (PATCH or PUT) adds the next one once, not again after a reopen; notes, outcome, rating, files and exact-time reminders are not copied
+ACT-6 the calendar (≤ 62 days) shows the later dates of open series as `projected`; a reopened instance that has a next one projects nothing
+ACT-7 a reminder fires in the user's timezone: whole days are calendar days, the rest real minutes, all-day actions count from the set time
+ACT-8 a due reminder is sent once; a save that does not change it keeps `sent_at`, a changed one waits again
+ACT-9 reminders over 10 minutes late, of closed or hidden actions, or without a bot or chat id are dropped
+ACT-10 a reminder that cannot be sent is tried 3 times, then marked failed and logged with its id
+ACT-11 at most 5 files of at most 20 MB; they leave the disk with the file or the action
+
 ## How it works
 
 - Single user, no roles. `/actions`: a board with columns by due date

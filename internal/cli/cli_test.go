@@ -126,6 +126,13 @@ func TestAUTH_9_PasswordAndEmailAreChanged(t *testing.T) {
 	}
 }
 
+func TestSRCH_8_ReindexSaysWhatIsInTheIndex(t *testing.T) {
+	got := run(context.Background(), "", "reindex", "--data", t.TempDir())
+	if want := "В индексе: откликов 0, компаний 0\n"; got.code != 0 || got.out != want {
+		t.Fatalf("reindex = %+v, want %q", got, want)
+	}
+}
+
 func TestUnknownCommandShowsTheUsage(t *testing.T) {
 	for _, args := range [][]string{nil, {"srve"}, {"user"}, {"user", "create"}, {"serve", "now"}, {"serve", "--port", "1"}} {
 		if got := run(context.Background(), "", args...); got.code != 2 || !strings.Contains(got.err, "tracker serve") {

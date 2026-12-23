@@ -20,6 +20,8 @@ import (
 	"github.com/bdumitrua/application-tracker-go/frontend"
 	"github.com/bdumitrua/application-tracker-go/internal/app"
 	"github.com/bdumitrua/application-tracker-go/internal/db"
+	"github.com/bdumitrua/application-tracker-go/internal/settings"
+	"github.com/bdumitrua/application-tracker-go/internal/telegram"
 )
 
 const usage = `Трекер откликов.
@@ -29,6 +31,7 @@ const usage = `Трекер откликов.
   tracker user password <email>            сменить пароль (--generate: придумать пароль)
   tracker user email <email> <новый>       сменить email
   tracker user list                        показать пользователей
+  tracker reindex                          построить поисковый индекс заново
   tracker healthcheck                      проверить, что трекер отвечает
   tracker version                          показать версию
 
@@ -37,6 +40,7 @@ const usage = `Трекер откликов.
   --listen  TRACKER_LISTEN           адрес и порт, по умолчанию 127.0.0.1:8080
             TRACKER_PUBLIC_URL       адрес, по которому трекер открывают в браузере
             TRACKER_TRUSTED_PROXIES  адреса прокси перед трекером, через запятую
+            TRACKER_TELEGRAM_BOT_TOKEN  токен бота, который присылает напоминания
 `
 
 // Env is what a command gets from the system.
@@ -106,6 +110,8 @@ func (c *command) run(ctx context.Context) error {
 		return c.serve(ctx)
 	case name == "user" && len(rest) > 0:
 		return c.user(ctx, rest[0], rest[1:])
+	case name == "reindex" && len(rest) == 0:
+		return c.reindex(ctx)
 	case name == "healthcheck" && len(rest) == 0:
 		return c.healthcheck(ctx)
 	case name == "version" && len(rest) == 0:
@@ -144,7 +150,12 @@ func (c *command) config() (app.Config, error) {
 	if err != nil {
 		return app.Config{}, err
 	}
+	var notifier settings.Notifier
+	if token := c.Getenv("TRACKER_TELEGRAM_BOT_TOKEN"); token != "" {
+		notifier = telegram.NewBot(telegram.BotAPI, token)
+	}
 	return app.Config{
+		Notifier:       notifier,
 		DataDir:        c.data,
 		PublicURL:      c.setting("TRACKER_PUBLIC_URL", "http://"+c.localAddress()),
 		TrustedProxies: proxies,

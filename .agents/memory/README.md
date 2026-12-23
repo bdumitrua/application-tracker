@@ -31,6 +31,7 @@ row here right away:
 | `features/actions.md` | ACT | Actions: board by due date, calendar, recurrence, reminders |
 | `features/resumes.md` | RES | Resumes: versions, files, history, archive |
 | `features/mailings.md` | MAIL | Telegram mailings from the user's own account |
+| `features/settings.md` | SET | Per-account settings |
 | `features/search.md` | SRCH | Full-text search |
 | `features/auth.md` | AUTH | Accounts, sign-in, data of one account only |
 | `features/install.md` | INST | Install script, upgrade, run without Docker |

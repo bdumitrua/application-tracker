@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bdumitrua/application-tracker-go/internal/account"
+	"github.com/bdumitrua/application-tracker-go/internal/search"
 	"github.com/bdumitrua/application-tracker-go/internal/version"
 )
 
@@ -161,4 +162,18 @@ func (c *command) healthcheck(ctx context.Context) error {
 func (c *command) version() error {
 	c.say(c.Out, version.Version+"\n")
 	return nil
+}
+
+func (c *command) reindex(ctx context.Context) error {
+	_, conn, err := c.open(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+	applications, companies, err := search.Rebuild(ctx, conn)
+	if err != nil {
+		return fmt.Errorf("не удалось построить индекс: %w", err)
+	}
+	_, err = fmt.Fprintf(c.Out, "В индексе: откликов %d, компаний %d\n", applications, companies)
+	return err
 }

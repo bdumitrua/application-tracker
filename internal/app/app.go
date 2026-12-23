@@ -13,9 +13,11 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bdumitrua/application-tracker-go/internal/account"
+	"github.com/bdumitrua/application-tracker-go/internal/action"
 	"github.com/bdumitrua/application-tracker-go/internal/application"
 	"github.com/bdumitrua/application-tracker-go/internal/comment"
 	"github.com/bdumitrua/application-tracker-go/internal/company"
@@ -23,6 +25,7 @@ import (
 	"github.com/bdumitrua/application-tracker-go/internal/files"
 	"github.com/bdumitrua/application-tracker-go/internal/httpx"
 	"github.com/bdumitrua/application-tracker-go/internal/resume"
+	"github.com/bdumitrua/application-tracker-go/internal/settings"
 	"github.com/bdumitrua/application-tracker-go/internal/webui"
 )
 
@@ -41,6 +44,8 @@ type Config struct {
 	Now func() time.Time
 	// UI is the built interface: index.html and its assets.
 	UI fs.FS
+	// Notifier sends the reminders; nil in an instance without a bot.
+	Notifier settings.Notifier
 	// PasswordCost replaces the bcrypt cost, for tests.
 	PasswordCost int
 }
@@ -52,6 +57,7 @@ type App struct {
 	config  Config
 	conn    *sql.DB
 	files   *files.Store
+	actions *action.Service
 	auth    *account.HTTP
 	mux     *http.ServeMux
 	guarded []string
@@ -99,6 +105,10 @@ func (a *App) routes() {
 	application.New(a.conn, a.config.Now, companies).Routes(a.handle)
 	comment.New(a.conn, a.config.Now).Routes(a.handle)
 
+	a.actions = action.New(a.conn, a.config.Now, a.files, a.config.Notifier, a.config.PublicURL)
+	a.actions.Routes(a.handle)
+	settings.New(a.conn, a.config.Notifier, a.actions.SettingsChanged).Routes(a.handle)
+
 	a.mux.Handle("/", webui.New(a.config.UI))
 	a.mux.Handle("/api/", httpx.Handler(func(http.ResponseWriter, *http.Request) error { return httpx.ErrNotFound }))
 }
@@ -124,11 +134,22 @@ func (a *App) mount(pattern string, handler http.Handler) {
 
 // Run does the background work of the instance until ctx ends.
 func (a *App) Run(ctx context.Context) {
-	ticker := time.NewTicker(time.Hour)
+	var jobs sync.WaitGroup
+	jobs.Go(func() { every(ctx, time.Hour, "drop expired sessions", a.Accounts.DropExpired) })
+	jobs.Go(func() { every(ctx, time.Minute, "send reminders", a.SendReminders) })
+	jobs.Wait()
+}
+
+// SendReminders sends the reminders that are due.
+func (a *App) SendReminders(ctx context.Context) error { return a.actions.SendDue(ctx) }
+
+// every runs a job now and then once a period until ctx ends. A failure is logged, and the next run tries again.
+func every(ctx context.Context, period time.Duration, name string, job func(ctx context.Context) error) {
+	ticker := time.NewTicker(period)
 	defer ticker.Stop()
 	for {
-		if err := a.Accounts.DropExpired(ctx); err != nil && ctx.Err() == nil {
-			slog.Error("drop expired sessions", "error", err)
+		if err := job(ctx); err != nil && ctx.Err() == nil {
+			slog.Error("background job failed", "job", name, "error", err)
 		}
 		select {
 		case <-ctx.Done():
