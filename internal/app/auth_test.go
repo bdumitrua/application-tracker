@@ -183,7 +183,11 @@ func TestAUTH_16_ALongWriteDoesNotEndTheReads(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The session waits for its renewal, which is not worth an error
+	began := time.Now()
 	client.Get(t, "/dictionaries").Want(t, http.StatusOK)
+	if waited := time.Since(began); waited > 5*time.Second {
+		t.Errorf("a read waited %v for the renewal", waited)
+	}
 	if err := writing.Rollback(); err != nil {
 		t.Fatal(err)
 	}

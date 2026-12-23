@@ -105,11 +105,12 @@ func cutOff(err error) error {
 // shortName keeps the end of a name that is too long, where its extension is.
 func shortName(name string) string {
 	name = strings.ToValidUTF8(name, "_")
-	for utf8.RuneCountInString(name) > httpx.MaxLine {
-		_, size := utf8.DecodeRuneInString(name)
-		name = name[size:]
+	start := len(name)
+	for range httpx.MaxLine {
+		_, size := utf8.DecodeLastRuneInString(name[:start])
+		start -= size
 	}
-	return name
+	return name[start:]
 }
 
 func (s *Store) write(path string, content io.Reader) (int64, error) {
@@ -185,7 +186,6 @@ func (s *Store) Serve(w http.ResponseWriter, r *http.Request, file *File) error 
 	header.Set("Content-Type", contentType)
 	header.Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": file.Name}))
 	header.Set("X-Content-Type-Options", "nosniff")
-	header.Set("Cache-Control", "private, no-cache")
 	http.ServeContent(w, r, "", info.ModTime(), content)
 	return nil
 }

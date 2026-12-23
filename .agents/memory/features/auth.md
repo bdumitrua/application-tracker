@@ -22,9 +22,9 @@ AUTH-16 a session lives 30 days after its last use and survives a restart; a cha
 AUTH-17 31st sign-in within a minute from one address, whatever the emails and results → the 429 of AUTH-3, before the body is read
 AUTH-18 body over the limit of its route (`internal/app/limits.go`), over 10000 values in JSON or nesting over 10 → 413 «Слишком большой запрос»; a list over 1000 items → 422 on its field; at most 100 errors in one answer; the longest texts of every form pass
 AUTH-19 body not whole after 30 seconds (an upload: 10 minutes) or cut off → 408 «Запрос не дошёл целиком, попробуйте ещё раз», nothing saved, no file left
-AUTH-20 one account: 1500 requests a minute and 32 at once, the next ones wait up to 10 seconds, then 429 «Слишком много запросов, попробуйте через минуту»; 2 passwords are checked at once, a sign-in waiting over 10 seconds → 503 «Сервер занят, попробуйте ещё раз»; other accounts are served meanwhile
+AUTH-20 one account: 1500 requests a minute and 8 at once, the next ones wait up to 10 seconds, then 429 «Слишком много запросов, попробуйте через минуту»; 2 passwords are checked at once, a sign-in waiting over 10 seconds → 503 «Сервер занят, попробуйте ещё раз»; other accounts are served meanwhile, writes to the database take turns in the order they came
 AUTH-21 6th test message of an account within a minute → the 429 of AUTH-20, nothing sent
-AUTH-22 answers of /api are never cached; the page runs only its own scripts, asks only its own server and opens in no frame
+AUTH-22 answers of /api, files too, are never cached; the page runs only its own scripts, asks only its own server and opens in no frame
 
 ## Why
 2026-12-23 accounts stay in the rewrite, the first one comes from the install script; creating them in the UI is later (owner, AUTH-9)

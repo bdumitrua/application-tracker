@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"io"
@@ -200,6 +201,117 @@ func TestAUTH_18_AnUploadHasOnePartWithTheFile(t *testing.T) {
 	wantFilesOnDisk(t, env, 1)
 }
 
+func TestAUTH_18_ALongFileNameIsCutAtOnce(t *testing.T) {
+	client := apptest.New(t).SignedIn(t, owner)
+	id := add(t, client, "/actions", interview(nil))
+	began := time.Now()
+	client.Upload(t, actionPath(id)+"/files", strings.Repeat("ж", 100_000)+".txt", []byte("text")).Want(t, http.StatusCreated)
+	if took := time.Since(began); took > 2*time.Second {
+		t.Fatalf("a long name takes %v", took)
+	}
+	name := show(t, client, actionPath(id))["files"].([]any)[0].(object)["name"].(string)
+	want(t, "letters of the name", len([]rune(name)), 255)
+	want(t, "its end", strings.HasSuffix(name, "ж.txt"), true)
+}
+
+func TestAUTH_18_ATextOverItsLimitIsToldAboutOnItsField(t *testing.T) {
+	client := apptest.New(t).SignedIn(t, owner)
+	company := addCompany(t, client, "Альфа")
+	client.Post(t, fmt.Sprintf("/companies/%d/comments", company), object{"body": strings.Repeat("ж", 100_000)}).
+		Want(t, http.StatusUnprocessableEntity)
+}
+
+// startUpload sends the beginning of a file to a server and returns its connection.
+func startUpload(t *testing.T, client *apptest.Client, server *httptest.Server, path, content string, length int) net.Conn {
+	t.Helper()
+	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", server.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	head := "--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.txt\"\r\n\r\n"
+	if _, err := fmt.Fprintf(conn, "POST /api%s HTTP/1.1\r\nHost: tracker\r\nCookie: %s\r\nContent-Type: multipart/form-data; boundary=x\r\n"+
+		"Content-Length: %d\r\n\r\n%s%s", path, client.Cookie(), len(head)+length, head, content); err != nil {
+		t.Fatal(err)
+	}
+	return conn
+}
+
+func TestAUTH_19_AnUploadHasMoreTimeThanOtherBodies(t *testing.T) {
+	const bodyTime = 100 * time.Millisecond
+	env := apptest.New(t, func(config *app.Config) { config.BodyTime = bodyTime })
+	client := env.SignedIn(t, owner)
+	id := add(t, client, "/actions", interview(nil))
+	server := httptest.NewServer(env.App.Handler())
+	// After the connection, which is closed by a cleanup added later
+	t.Cleanup(server.Close)
+	const end = "\r\n--x--\r\n"
+	conn := startUpload(t, client, server, actionPath(id)+"/files", "te", 4+len(end))
+	time.Sleep(5 * bodyTime)
+	if _, err := io.WriteString(conn, "xt"+end); err != nil {
+		t.Fatal(err)
+	}
+	answer, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = answer.Body.Close()
+	want(t, "status", answer.StatusCode, http.StatusCreated)
+}
+
+// inAHurry sends a request that does not wait for its turn.
+func inAHurry(t *testing.T, client *apptest.Client, method, path, body string) *apptest.Response {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	request := httptest.NewRequestWithContext(ctx, method, apptest.PublicURL+"/api"+path, strings.NewReader(body))
+	return client.Send(t, request)
+}
+
+func TestAUTH_20_OneAccountHasALimitOfRequestsAtOnce(t *testing.T) {
+	env := apptest.New(t)
+	client, other := env.SignedIn(t, owner), env.SignedIn(t, "second@example.com")
+	id := add(t, client, "/actions", interview(nil))
+	server := httptest.NewServer(env.App.Handler())
+	// After the connections, which are closed by the cleanups added later
+	t.Cleanup(server.Close)
+	uploads := make([]net.Conn, limit.RequestsAtOnce)
+	for i := range uploads {
+		inAHurry(t, client, http.MethodGet, "/user", "").Want(t, http.StatusOK)
+		uploads[i] = startUpload(t, client, server, actionPath(id)+"/files", "", 1000)
+	}
+	code := 0
+	for range 100 {
+		if code = inAHurry(t, client, http.MethodGet, "/user", "").Code; code != http.StatusOK {
+			break
+		}
+	}
+	want(t, "status with every place taken", code, http.StatusTooManyRequests)
+	other.Get(t, "/user").Want(t, http.StatusOK)
+	_ = uploads[0].Close()
+	// This one waits for its turn
+	client.Get(t, "/user").Want(t, http.StatusOK)
+}
+
+func TestAUTH_20_PasswordsAreCheckedAFewAtOnce(t *testing.T) {
+	env := apptest.New(t, func(config *app.Config) { config.PasswordCost = 13 })
+	attempt := func(name string) string { return `{"email":"` + name + `@example.com","password":"wrong password"}` }
+	code := 0
+	// A machine under load may start the first checks late: then once more
+	for round := 0; round < 3 && code != http.StatusServiceUnavailable; round++ {
+		var checks sync.WaitGroup
+		for i := range limit.PasswordsAtOnce {
+			checks.Go(func() {
+				sendRaw(t, env.Guest(), http.MethodPost, "/login", attempt(fmt.Sprint(round, "-", i)))
+			})
+		}
+		time.Sleep(100 * time.Millisecond)
+		code = inAHurry(t, env.Guest(), http.MethodPost, "/login", attempt(fmt.Sprint(round, "-late"))).Code
+		checks.Wait()
+	}
+	want(t, "status of one more sign-in", code, http.StatusServiceUnavailable)
+}
+
 func TestAUTH_20_OneAccountHasALimitOfRequests(t *testing.T) {
 	env := apptest.New(t)
 	first, second := env.SignedIn(t, owner), env.SignedIn(t, "second@example.com")
@@ -257,7 +369,9 @@ func TestAUTH_21_TestMessagesAreLimited(t *testing.T) {
 
 func TestAUTH_22_AnswersOfTheAPIAreNotStored(t *testing.T) {
 	client := apptest.New(t).SignedIn(t, owner)
-	for _, path := range []string{"/user", "/companies/5", "/none"} {
+	id := add(t, client, "/actions", interview(nil))
+	client.Upload(t, actionPath(id)+"/files", "a.txt", []byte("text")).Want(t, http.StatusCreated)
+	for _, path := range []string{"/user", "/companies/5", "/none", "/action-files/1"} {
 		headers := client.Get(t, path).Header
 		want(t, path, fmt.Sprint(headers.Get("Cache-Control"), " ", headers.Get("X-Content-Type-Options")), "no-store nosniff")
 	}
