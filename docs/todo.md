@@ -5,6 +5,10 @@ Ideas the owner wants someday; none is agreed as a spec yet.
 - Accounts: create and manage users in the UI; password reset without the
   command line; account deletion; Telegram sign-in for mailings in the UI (QR
   code, or phone, code and 2FA).
+- Storage: a limit of uploaded files per account, removal of files that were
+  uploaded and never attached to anything.
+- Settings: confirm the chat id with a code the bot sends there, so nobody can
+  direct reminders to a stranger's chat.
 - Export actions to Google Calendar by a button.
 - Replace FullCalendar with our own calendar component (owner, 2026-11-18:
   maybe someday).

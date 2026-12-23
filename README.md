@@ -34,7 +34,9 @@ make install             # install this checkout like a release
 [AGENTS.md](AGENTS.md) holds the working rules, `.agents/memory/` the architecture, the decisions and the expected
 behavior of each area, [docs/todo.md](docs/todo.md) the backlog.
 
-A release is a pushed tag `vX.Y.Z`: the workflow publishes the image, the binaries and the install script.
+A release is a pushed tag `vX.Y.Z`: the workflow publishes the image, the binaries and the install script. GitHub creates
+the package of the image private: after the first release make it public in the settings of the package, or the install
+script cannot download it.
 
 ## License
 

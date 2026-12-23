@@ -23,6 +23,9 @@ The script checks the machine and asks (in Russian):
      machine in the router: the tracker stops answering when the address changes.
 3. **The email** of the first account. The tracker sends no emails, it is only a login.
 
+The browser sends the session cookie of the tracker to every port of the same host name. When programs that you do not
+trust answer on other ports of the machine, give the tracker a name of its own.
+
 It then downloads the image, starts the tracker and prints the address and a generated password, once. The script does
 not install Docker and does not touch the firewall.
 
@@ -44,7 +47,8 @@ The folder holds:
 
 Run the install script again and give it the same folder. It downloads the new image, changes the image line in
 `compose.yaml` and restarts the tracker; the data, the passwords and `tracker.env` stay. Make a backup first: a new
-version may change the database, and an older one is not meant to open it afterwards.
+version may change the database, and an older one refuses to open it afterwards. The script leaves your `Caddyfile` as it
+is.
 
 ## Backups
 
@@ -52,7 +56,7 @@ version may change the database, and an older one is not meant to open it afterw
 
 ```sh
 docker compose stop
-tar -czf "tracker-$(date +%F).tar.gz" data tracker.env
+(umask 077; tar -czf "tracker-$(date +%F).tar.gz" data tracker.env)    # only you may read the archive
 docker compose start
 ```
 
@@ -73,6 +77,14 @@ docker compose restart
 ```
 
 Every account sees only its own data.
+
+## When it does not open
+
+- **After a reboot, with a Tailscale or WireGuard address.** Docker may start before the network of the address is up and
+  then cannot publish the port. Run `docker compose up -d` in the folder of the tracker. To let Docker publish a port on
+  an address that comes later, set `net.ipv4.ip_nonlocal_bind=1` in a file of `/etc/sysctl.d/`.
+- **«Слишком много попыток, попробуйте через минуту».** The tracker counts sign-ins by the address of the client. Docker
+  may hand over clients that come by IPv6 with one common address, and then they share the limit.
 
 ## Without Docker
 
@@ -129,3 +141,5 @@ sudo systemd-run --pty --wait --collect -p DynamicUser=yes -p User=tracker -p St
 ```
 
 Behind your own proxy, name it in `TRACKER_TRUSTED_PROXIES` and set `TRACKER_PUBLIC_URL` to the address in the browser.
+Without the first one all clients share the sign-in limits, because they come from the address of the proxy. The proxy must
+add the client to `X-Forwarded-For` and let through requests of 25 MB: files are up to 20 MB.
