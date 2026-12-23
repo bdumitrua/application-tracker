@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodeHhPayload, toHhImportInput } from "./hhImport";
+import { decodeHhPayload, hhPreview, toHhImportInput } from "./hhImport";
 
 // Shaped like the JSON-LD block of an hh.ru vacancy page
 const posting = {
@@ -127,6 +127,47 @@ describe("toHhImportInput", () => {
     ],
   ])("returns null for %s", (_, raw) => {
     expect(toHhImportInput(raw)).toBeNull();
+  });
+});
+
+describe("hhPreview", () => {
+  const input = {
+    vacancy_id: "123456",
+    job_title: "PHP Developer",
+    company_name: "Acme",
+    employer_id: null,
+    country: "Германия",
+    city: "Берлин",
+    work_format: null,
+    salary_from: 1000,
+    salary_to: null,
+    salary_currency: "USD",
+  } as const;
+
+  it("APP-12 shows what the button will add", () => {
+    expect(hhPreview(input)).toEqual({
+      company: "Acme",
+      jobTitle: "PHP Developer",
+      salary: "от 1\u00a0000 $",
+      place: "Берлин, Германия",
+      link: "https://hh.ru/vacancy/123456",
+    });
+  });
+
+  it("APP-12 leaves out what the page does not say, the link stays on hh.ru", () => {
+    expect(
+      hhPreview({
+        ...input,
+        vacancy_id: "../@evil.example",
+        country: null,
+        city: null,
+        salary_from: null,
+      }),
+    ).toMatchObject({
+      salary: null,
+      place: null,
+      link: "https://hh.ru/vacancy/..%2F%40evil.example",
+    });
   });
 });
 

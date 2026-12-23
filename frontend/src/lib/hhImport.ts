@@ -1,5 +1,7 @@
 // Import of an hh.ru vacancy: the bookmarklet only collects raw page data,
 // every rule of reading it lives here so it can change without reinstalling
+import { companyPlace } from "./companyDraft";
+import { formatSalary } from "./format";
 import {
   COUNTRY_CODE,
   DIGIT_GROUP_SPACE,
@@ -154,6 +156,25 @@ export function toHhImportInput(raw: unknown): HhImportInput | null {
     city: text(address.addressLocality),
     work_format: workFormatOf(text(raw.workFormatText)),
     ...(salaryOfPosting(posting) ?? salaryOfText(text(raw.salaryText))),
+  };
+}
+
+export type HhPreview = {
+  company: string;
+  jobTitle: string;
+  salary: string | null;
+  place: string | null;
+  link: string;
+};
+
+/** What the import page shows before anything is added; the link is built like the server builds it */
+export function hhPreview(input: HhImportInput): HhPreview {
+  return {
+    company: input.company_name,
+    jobTitle: input.job_title,
+    salary: formatSalary(input),
+    place: companyPlace(input),
+    link: `https://hh.ru/vacancy/${encodeURIComponent(input.vacancy_id)}`,
   };
 }
 
