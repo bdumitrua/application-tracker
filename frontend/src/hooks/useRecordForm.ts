@@ -57,6 +57,7 @@ export function useRecordForm<T extends WithFields>(
     attachField,
     detachField,
     showErrors,
+    clearErrors: () => setErrors({}),
     /** `withIds` gives new rows the ids the server returned (`adoptSavedIds`) */
     markSaved: (savedInput: T, withIds?: (value: T) => T) => {
       if (withIds) setDraft((current) => withIds(current));

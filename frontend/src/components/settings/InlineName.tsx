@@ -1,7 +1,12 @@
 import { useRef, useState } from "react";
 import { nameToSave } from "@/lib/inlineName";
 
-type Props = { value: string; onSave: (value: string) => void; label: string };
+type Props = {
+  value: string;
+  /** false when the name was refused; the caller shows why */
+  onSave: (value: string) => Promise<boolean>;
+  label: string;
+};
 
 /** A name edited in place: saved on Enter or blur, Escape reverts */
 export function InlineName({ value, onSave, label }: Props) {
@@ -15,11 +20,13 @@ export function InlineName({ value, onSave, label }: Props) {
     setText(value);
   }
 
-  const handleBlur = () => {
+  const handleBlur = async () => {
     const name = nameToSave(text, value, isReverted.current);
     isReverted.current = false;
-    if (name === null) setText(value);
-    else onSave(name);
+    if (name === null) return setText(value);
+    const isSaved = await onSave(name);
+    // back to the saved name, unless it is being edited again
+    if (!isSaved) setText((current) => (current === text ? value : current));
   };
 
   return (

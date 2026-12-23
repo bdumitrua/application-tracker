@@ -2,7 +2,6 @@ import type {
   DragEndEvent,
   DragOverEvent,
   DragStartEvent,
-  UniqueIdentifier,
 } from "@dnd-kit/core";
 import { useRef, useState } from "react";
 import {
@@ -13,24 +12,11 @@ import {
   type ColumnOrder,
   type MoveTarget,
 } from "@/lib/board";
+import { targetColumn } from "@/lib/boardDrop";
 import { errorMessage } from "@/lib/api";
 import { useMoveApplication } from "@/lib/queries";
 import { toast } from "@/lib/toast";
 import type { ApplicationListItem, Status } from "@/lib/types";
-
-const COLUMN_PREFIX = "stage-";
-
-export function columnDropId(statusId: number): string {
-  return `${COLUMN_PREFIX}${statusId}`;
-}
-
-/** Column of a drop target: a column itself or a card inside it */
-function targetColumn(order: ColumnOrder, id: UniqueIdentifier): number | null {
-  if (typeof id === "string" && id.startsWith(COLUMN_PREFIX)) {
-    return Number(id.slice(COLUMN_PREFIX.length));
-  }
-  return findColumn(order, Number(id));
-}
 
 /**
  * Drag-and-drop state of the board. While a card is dragged the board shows

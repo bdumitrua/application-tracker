@@ -13,6 +13,7 @@ import {
   type CompanySort,
 } from "./companyFilters";
 import { toApiQuery, type Filters, type Sort } from "./filters";
+import { forgetUnsavedChanges } from "./unsavedChanges";
 import type { HhImportInput } from "./hhImport";
 import type {
   Action,
@@ -493,6 +494,7 @@ export function useLogout() {
     onSuccess: () => {
       // nothing of this account stays cached for the next one
       client.clear();
+      forgetUnsavedChanges();
       window.location.assign("/login");
     },
   });

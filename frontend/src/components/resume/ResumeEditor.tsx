@@ -19,7 +19,7 @@ type Props = {
 export function ResumeEditor({ resume, current, versions }: Props) {
   const form = useResumeForm(resume.id, current);
   const canSave = form.isDirty && !form.isSaving && !form.isUploading;
-  useSaveShortcut(form.isDirty);
+  useSaveShortcut();
 
   return (
     <div className="flex flex-col">

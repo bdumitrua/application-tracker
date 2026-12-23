@@ -6,10 +6,10 @@ import {
 import { Plus } from "lucide-react";
 import { Link } from "react-router";
 import type { ReactNode } from "react";
+import { columnDropId } from "@/lib/boardDrop";
 import { cn } from "@/lib/cn";
 import { STAGE_COLOR_CLASSES } from "@/lib/labels";
 import type { Status } from "@/lib/types";
-import { columnDropId } from "@/hooks/useBoardDrag";
 
 type Props = { status: Status; cardIds: number[]; children: ReactNode };
 

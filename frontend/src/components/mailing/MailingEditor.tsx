@@ -34,7 +34,7 @@ export function MailingEditor({ mailing }: Props) {
   const isArchived = mailing?.status === "archived";
   const canSave =
     form.isDirty && !form.isSaving && !form.isUploading && !isArchived;
-  useSaveShortcut(form.isDirty);
+  useSaveShortcut();
   const scheduleError = Object.entries(form.errors).find(([key]) =>
     key.startsWith("schedule"),
   )?.[1];

@@ -1,7 +1,7 @@
 import {
-  closestCorners,
   DndContext,
   DragOverlay,
+  KeyboardCode,
   KeyboardSensor,
   MouseSensor,
   TouchSensor,
@@ -10,6 +10,8 @@ import {
 } from "@dnd-kit/core";
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { useBoardDrag } from "@/hooks/useBoardDrag";
+import { boardCollision, placeText } from "@/lib/boardDrop";
+import { dragTexts } from "@/lib/dragTexts";
 import type { ApplicationListItem, Dictionaries } from "@/lib/types";
 import { ApplicationCard } from "./ApplicationCard";
 import { SortableCard } from "./SortableCard";
@@ -20,6 +22,13 @@ type Props = {
   applications: ApplicationListItem[];
   /** status ids picked in the filter: only their columns are shown */
   shownStatusIds: number[];
+};
+
+/** Enter is left to the link of a card and only ends a drag */
+const KEYBOARD_CODES = {
+  start: [KeyboardCode.Space],
+  cancel: [KeyboardCode.Esc],
+  end: [KeyboardCode.Space, KeyboardCode.Enter, KeyboardCode.Tab],
 };
 
 export function KanbanBoard({
@@ -41,6 +50,7 @@ export function KanbanBoard({
     }),
     useSensor(KeyboardSensor, {
       coordinateGetter: sortableKeyboardCoordinates,
+      keyboardCodes: KEYBOARD_CODES,
     }),
   );
   const sourceName = (id: number | null) =>
@@ -49,7 +59,11 @@ export function KanbanBoard({
   return (
     <DndContext
       sensors={sensors}
-      collisionDetection={closestCorners}
+      collisionDetection={boardCollision}
+      accessibility={dragTexts(
+        (id) => drag.byId.get(Number(id))?.company.name ?? "карточка",
+        (id) => placeText(drag.order, statuses, id),
+      )}
       onDragStart={drag.handleDragStart}
       onDragOver={drag.handleDragOver}
       onDragEnd={drag.handleDragEnd}

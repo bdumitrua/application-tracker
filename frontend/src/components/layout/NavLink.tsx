@@ -14,7 +14,7 @@ export function NavLink({ item, pathname, isCompact = false }: Props) {
       <Link
         to={item.href}
         className={cn(
-          "flex flex-1 flex-col items-center gap-1 py-2 text-[11px]",
+          "flex min-w-0 flex-1 flex-col items-center gap-1 px-0.5 py-2 text-[10px]",
           isActive ? "text-fg" : "text-fg-subtle",
         )}
       >

@@ -1,4 +1,5 @@
 import { ArrowRight, LoaderCircle } from "lucide-react";
+import { useState } from "react";
 import { useCompanyForm } from "@/hooks/useCompanyForm";
 import { errorMessage } from "@/lib/api";
 import { fieldsOf } from "@/lib/applicationDraft";
@@ -9,6 +10,8 @@ import { CompanyMainSection } from "../company/CompanyMainSection";
 import { CompanyTextsSection } from "../company/CompanyTextsSection";
 import { ContactsSection } from "../company/ContactsSection";
 import { Button } from "../ui/Button";
+import { ConfirmDialog } from "../ui/ConfirmDialog";
+import { UnsavedChangesDialog } from "../ui/UnsavedChangesDialog";
 import { CustomFieldsSection } from "./CustomFieldsSection";
 
 type Props = {
@@ -32,6 +35,7 @@ export function CompanyStepForm({
 }: Props) {
   const form = useCompanyForm(initial);
   const save = useSaveCompany(companyId);
+  const [isAsking, setIsAsking] = useState(false);
 
   const handleNext = () => {
     if (companyId !== null && !form.isDirty) return onDone(companyId);
@@ -54,7 +58,10 @@ export function CompanyStepForm({
       />
       <CompanyTextsSection form={form} />
       <div className="flex items-center justify-between gap-2">
-        <Button variant="ghost" onClick={onBack}>
+        <Button
+          variant="ghost"
+          onClick={() => (form.isDirty ? setIsAsking(true) : onBack())}
+        >
           Другая компания
         </Button>
         <Button
@@ -67,6 +74,15 @@ export function CompanyStepForm({
           <ArrowRight />
         </Button>
       </div>
+      <UnsavedChangesDialog isDirty={form.isDirty} />
+      <ConfirmDialog
+        isOpen={isAsking}
+        onOpenChange={setIsAsking}
+        title="Выбрать другую компанию?"
+        description="Несохранённые изменения пропадут."
+        confirmLabel="Выбрать другую"
+        onConfirm={onBack}
+      />
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { useNavigate } from "react-router";
 import { useState } from "react";
 import { errorMessage } from "@/lib/api";
 import { draftFromCompany, newCompanyDraft } from "@/lib/companyDraft";
+import { AFTER_SAVE } from "@/lib/leaveGuard";
 import { useCompany, useCompanyOptions } from "@/lib/queries";
 import type { Dictionaries } from "@/lib/types";
 import { Button } from "../ui/Button";
@@ -28,7 +29,7 @@ export function CompanyStep({ dictionaries, stageId }: Props) {
 
   const handleDone = (companyId: number) => {
     const stage = stageId === null ? "" : `&stage=${stageId}`;
-    navigate(`/applications/new?company=${companyId}${stage}`);
+    navigate(`/applications/new?company=${companyId}${stage}`, AFTER_SAVE);
   };
 
   const renderBody = () => {

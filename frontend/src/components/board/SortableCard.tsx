@@ -13,7 +13,11 @@ export function SortableCard({ id, children }: Props) {
     transform,
     transition,
     isDragging,
-  } = useSortable({ id });
+  } = useSortable({
+    id,
+    // the card stays a link: Enter opens it, Space starts a drag
+    attributes: { role: "link", roleDescription: "карточка, можно перенести" },
+  });
   return (
     <Link
       ref={setNodeRef}

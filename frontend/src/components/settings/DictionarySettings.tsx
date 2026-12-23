@@ -45,6 +45,19 @@ export function DictionarySettings({
     create.mutate(payload(name), { onSuccess: () => setNewName(""), onError });
   };
 
+  const rename = async (item: Row, name: string) => {
+    try {
+      await update.mutateAsync({
+        id: item.id,
+        payload: payload(name, item.color),
+      });
+      return true;
+    } catch (error) {
+      onError(error);
+      return false;
+    }
+  };
+
   const usage = (count: number) =>
     `${count} ${pluralize(count, "отклик", "отклика", "откликов")}`;
 
@@ -69,12 +82,7 @@ export function DictionarySettings({
             <InlineName
               label="Название"
               value={item.name}
-              onSave={(name) =>
-                update.mutate(
-                  { id: item.id, payload: payload(name, item.color) },
-                  { onError },
-                )
-              }
+              onSave={(name) => rename(item, name)}
             />
             <span className="shrink-0 text-xs text-fg-subtle">
               {usage(item.applications_count)}

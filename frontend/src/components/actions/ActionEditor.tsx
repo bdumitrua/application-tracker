@@ -55,7 +55,7 @@ export function ActionEditor({
   const isDirty = form.isDirty || (isTestTask && files.hasPending);
   const canSave = isDirty && !save.isPending && !files.isBusy;
   const fields = actionFields(dictionaries, form.draft.type);
-  useSaveShortcut(isDirty);
+  useSaveShortcut();
 
   const handleSave = () => {
     if (!canSave) return;

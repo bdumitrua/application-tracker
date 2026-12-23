@@ -42,6 +42,8 @@ export function useActionForm(
 
   const changeType = (type: ActionType) => {
     set("type", type);
+    // they were about the fields of the old type
+    form.clearErrors();
     if (isTitleAuto)
       set("title", autoTitle(type, companyNameOf(draft.company_id)));
     if (isNew) {

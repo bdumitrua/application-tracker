@@ -36,7 +36,7 @@ export function ApplicationEditor({
   const save = useSaveApplication(application?.id ?? null);
   const remove = useDeleteApplication();
   const canSave = form.isDirty && !save.isPending;
-  useSaveShortcut(form.isDirty);
+  useSaveShortcut();
 
   const handleSave = () => {
     if (!canSave) return;

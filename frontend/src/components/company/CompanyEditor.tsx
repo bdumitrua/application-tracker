@@ -39,7 +39,7 @@ export function CompanyEditor({
   const save = useSaveCompany(company?.id ?? null);
   const remove = useDeleteCompany();
   const canSave = form.isDirty && !save.isPending;
-  useSaveShortcut(form.isDirty);
+  useSaveShortcut();
 
   const handleSave = () => {
     if (!canSave) return;

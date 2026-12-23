@@ -15,7 +15,10 @@ export function SortableRow({ id, children }: Props) {
     transform,
     transition,
     isDragging,
-  } = useSortable({ id });
+  } = useSortable({
+    id,
+    attributes: { roleDescription: "кнопка переноса" },
+  });
   return (
     <li
       ref={setNodeRef}

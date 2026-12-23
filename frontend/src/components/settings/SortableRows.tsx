@@ -14,16 +14,19 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import type { ReactNode } from "react";
+import { dragTexts } from "@/lib/dragTexts";
 import { SortableRow } from "./SortableRow";
 
-type Props<T extends { id: number }> = {
+type Row = { id: number; name: string };
+
+type Props<T extends Row> = {
   items: T[];
   onReorder: (ids: number[]) => void;
   renderRow: (item: T) => ReactNode;
 };
 
 /** A vertical list reordered by dragging the grip of a row */
-export function SortableRows<T extends { id: number }>({
+export function SortableRows<T extends Row>({
   items,
   onReorder,
   renderRow,
@@ -47,6 +50,10 @@ export function SortableRows<T extends { id: number }>({
     <DndContext
       sensors={sensors}
       collisionDetection={closestCenter}
+      accessibility={dragTexts(
+        (id) => items.find((item) => item.id === id)?.name ?? "строка",
+        (id) => `${ids.indexOf(Number(id)) + 1} из ${ids.length}`,
+      )}
       onDragEnd={handleDragEnd}
     >
       <SortableContext items={ids} strategy={verticalListSortingStrategy}>
