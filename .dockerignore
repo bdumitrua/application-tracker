@@ -1,0 +1,12 @@
+.git
+.agents
+.claude
+docs
+data
+backups
+bin
+**/node_modules
+frontend/dist
+**/*.db
+**/*.db-*
+**/.env*

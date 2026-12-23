@@ -1,0 +1,41 @@
+# Toolchain images for development and checks (.agents/memory/checks.md). An install does not use this file:
+# the install script writes its own.
+name: application-tracker-go
+
+services:
+  app:
+    build:
+      context: .
+      target: dev
+    image: application-tracker-go-app
+    command: go run ./cmd/tracker serve
+    environment:
+      TRACKER_LISTEN: 0.0.0.0:8080
+      TRACKER_DATA: /src/data
+      TRACKER_PUBLIC_URL: ${TRACKER_PUBLIC_URL:-http://localhost:8080}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_API_ID: ${TELEGRAM_API_ID:-}
+      TELEGRAM_API_HASH: ${TELEGRAM_API_HASH:-}
+    ports:
+      - "8080:8080"
+    volumes:
+      - .:/src
+      - go-cache:/go/pkg
+      - go-build:/root/.cache/go-build
+
+  frontend:
+    build:
+      context: .
+      target: frontend-dev
+    image: application-tracker-go-frontend
+    command: npm run dev -- --host 0.0.0.0
+    environment:
+      TRACKER_API: http://app:8080
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/src/frontend
+
+volumes:
+  go-cache:
+  go-build:
