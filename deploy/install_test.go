@@ -15,8 +15,8 @@ const password = "GENERATEDPASSWORD"
 
 // tools are the only real commands the script finds; every other one it calls is a stand-in below.
 var tools = []string{
-	"awk", "cat", "chmod", "chown", "dirname", "getconf", "grep", "head", "id", "ls", "mkdir", "mktemp", "mv", "rm",
-	"sed", "sort", "stat", "tail", "tr", "uname",
+	"awk", "cat", "chmod", "chown", "date", "dirname", "getconf", "grep", "gzip", "head", "id", "ls", "mkdir", "mktemp",
+	"mv", "rm", "sed", "sort", "stat", "tail", "tar", "tr", "uname",
 }
 
 // stubs take their answers from files in $STATE: a missing file means the usual answer.
@@ -26,6 +26,7 @@ echo "docker $*" >>"$STATE/calls"
 case "$*" in
     info) if [ -e "$STATE/docker-down" ]; then cat "$STATE/docker-down" >&2; exit 1; fi ;;
     "ps "*) if [ -e "$STATE/other-install" ]; then cat "$STATE/other-install"; fi ;;
+    "compose ps "*) if [ ! -e "$STATE/stopped" ]; then echo 0123456789ab; fi ;;
     "pull "*) if [ -e "$STATE/pull-fails" ]; then exit 1; fi ;;
     "compose up "*) if [ -e "$STATE/start-fails" ]; then exit 1; fi ;;
     "compose exec -T tracker /tracker user list") if [ -e "$STATE/users" ]; then cat "$STATE/users"; fi ;;
@@ -124,11 +125,16 @@ func (m *machine) calls() string {
 // run executes the script of a release without a terminal, with the answers on standard input.
 func (m *machine) run(answers ...string) (output string, ok bool) {
 	m.t.Helper()
-	source, err := os.ReadFile("install.sh")
+	return m.script("install.sh", answers...)
+}
+
+func (m *machine) script(name string, answers ...string) (output string, ok bool) {
+	m.t.Helper()
+	source, err := os.ReadFile(name)
 	if err != nil {
 		m.t.Fatal(err)
 	}
-	script := filepath.Join(m.state, "install.sh")
+	script := filepath.Join(m.state, name)
 	released := strings.Replace(string(source), "@VERSION@", m.version, 1)
 	if err := os.WriteFile(script, []byte(released), 0o600); err != nil {
 		m.t.Fatal(err)
@@ -433,4 +439,105 @@ func TestINST_3_AFailedWriteIsCleanedUp(t *testing.T) {
 	}
 	replace(original)
 	m.install()
+}
+
+func TestINST_2_SuggestsTheFolderOfTheInstalledTracker(t *testing.T) {
+	m := newMachine(t)
+	dir := filepath.Join(m.home, "elsewhere")
+	if out, ok := m.run(dir, "2", "1", "", "you@example.com", ""); !ok {
+		t.Fatalf("install failed:\n%s", out)
+	}
+	m.set("other-install", dir+"\n")
+	m.version = "1.1.0"
+	out, ok := m.run("", "")
+	if !ok {
+		t.Fatalf("upgrade failed:\n%s", out)
+	}
+	contains(t, out, "["+dir+"]", "Трекер работает")
+	if _, err := os.Stat(m.dir()); !os.IsNotExist(err) {
+		t.Errorf("a second install at %s: %v", m.dir(), err)
+	}
+}
+
+func TestINST_8_ABackupHoldsTheWholeTracker(t *testing.T) {
+	m := newMachine(t)
+	m.install()
+	m.set("other-install", m.dir()+"\n")
+	if err := os.WriteFile(filepath.Join(m.dir(), "data", "tracker.db"), []byte("records"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.unset("calls")
+	out, ok := m.script("backup.sh")
+	if !ok {
+		t.Fatalf("backup failed:\n%s", out)
+	}
+	made := m.backups()
+	if len(made) != 1 {
+		t.Fatalf("backups = %v, want one", made)
+	}
+	contains(t, out, made[0])
+	if info, err := os.Stat(made[0]); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("the backup is open to others: %v, %v", info.Mode(), err)
+	}
+	restored := t.TempDir()
+	if text, err := exec.CommandContext(t.Context(), "tar", "-xzf", made[0], "-C", restored).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, text)
+	}
+	for _, name := range []string{"data/tracker.db", "compose.yaml", "tracker.env"} {
+		if _, err := os.Stat(filepath.Join(restored, name)); err != nil {
+			t.Error(err)
+		}
+	}
+	calls := m.calls()
+	stopped, started := strings.Index(calls, "docker compose stop tracker"), strings.Index(calls, "docker compose start tracker")
+	if stopped < 0 || started < stopped {
+		t.Errorf("the tracker is not stopped for the backup and started after it:\n%s", calls)
+	}
+}
+
+func TestINST_8_AFailedBackupStartsTheTrackerAgain(t *testing.T) {
+	m := newMachine(t)
+	m.install()
+	m.set("other-install", m.dir()+"\n")
+	if err := os.Rename(filepath.Join(m.dir(), "data"), filepath.Join(m.dir(), "moved")); err != nil {
+		t.Fatal(err)
+	}
+	if out, ok := m.script("backup.sh"); ok {
+		t.Fatalf("a backup without the data is a success:\n%s", out)
+	}
+	if made := m.backups(); len(made) != 0 {
+		t.Errorf("half-made backups are left: %v", made)
+	}
+	contains(t, m.calls(), "docker compose start tracker")
+}
+
+func TestINST_8_AStoppedTrackerStaysStopped(t *testing.T) {
+	m := newMachine(t)
+	m.install()
+	m.set("other-install", m.dir()+"\n")
+	m.set("stopped", "")
+	if out, ok := m.script("backup.sh"); !ok || len(m.backups()) != 1 {
+		t.Fatalf("backup failed:\n%s", out)
+	}
+	if strings.Contains(m.calls(), "docker compose start") {
+		t.Error("the backup started a tracker its owner had stopped")
+	}
+}
+
+func TestINST_8_NoTrackerNoBackup(t *testing.T) {
+	out, ok := newMachine(t).script("backup.sh")
+	if ok {
+		t.Fatal("a machine without a tracker got a backup")
+	}
+	contains(t, out, "не установлен")
+}
+
+// backups lists what the backup folder holds.
+func (m *machine) backups() []string {
+	m.t.Helper()
+	made, err := filepath.Glob(filepath.Join(m.dir(), "backups", "*"))
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	return made
 }

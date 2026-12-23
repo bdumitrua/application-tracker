@@ -45,10 +45,12 @@ The folder holds:
 
 ## Upgrade
 
-Run the install script again and give it the same folder. It downloads the new image, changes the image line in
-`compose.yaml` and restarts the tracker; the data, the passwords and `tracker.env` stay. Make a backup first: a new
-version may change the database, and an older one refuses to open it afterwards. The script leaves your `Caddyfile` as it
-is.
+Run the install script again: it suggests the folder of the installed tracker. It downloads the new image, changes the
+image line in `compose.yaml` and restarts the tracker; the data, the passwords and `tracker.env` stay. Make a backup
+first: a new version may change the database, and an older one refuses to open it afterwards. The script leaves your
+`Caddyfile` as it is.
+
+With a checkout of the repository, `make update` does both: the backup, then the latest release.
 
 ## Backups
 
@@ -59,6 +61,9 @@ docker compose stop
 (umask 077; tar -czf "tracker-$(date +%F).tar.gz" data tracker.env)    # only you may read the archive
 docker compose start
 ```
+
+With a checkout of the repository, `make backup` does the same and puts the archive into `backups/` there, with
+`compose.yaml` in it. It never deletes old archives.
 
 To restore, stop the tracker, move its `data` folder away, unpack the archive in the folder and start it again. The
 archive holds Telegram sessions and tokens: keep it as carefully as a password.

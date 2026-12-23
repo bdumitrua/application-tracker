@@ -200,15 +200,31 @@ disk_ok() {
     confirm 'Всё равно установить сюда?' n
 }
 
-# choose_dir sets dir, and existing to 1 when the directory holds an install of this script.
+# installed_dirs prints the folder of every container of a tracker on this machine.
+installed_dirs() {
+    docker ps -a --filter "label=com.docker.compose.project=$project" \
+        --format '{{.Label "com.docker.compose.project.working_dir"}}'
+}
+
+# is_install tells whether the directory holds an install of this script.
+is_install() {
+    [ -f "$1/compose.yaml" ] && [ "$(head -n 1 "$1/compose.yaml")" = "$marker" ]
+}
+
+# choose_dir sets dir, and existing to 1 when the directory holds an install. It suggests the folder of the tracker this
+# machine already has.
 choose_dir() {
     home=${HOME:-/root}
     if [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
         home=$(getent passwd "$SUDO_USER" | awk -F: '{ print $6 }')
         home=${home:-${HOME:-/root}}
     fi
+    suggested=$(installed_dirs | head -n 1)
+    if ! is_install "$suggested"; then
+        suggested=$home/application-tracker
+    fi
     while :; do
-        ask 'Папка для трекера' "$home/application-tracker"
+        ask 'Папка для трекера' "$suggested"
         case "$answer" in
             \~) dir=$home ;;
             \~/*) dir=$home/${answer#??} ;;
@@ -225,7 +241,7 @@ choose_dir() {
                 warn 'Введите путь без ".", ".." и "//".'
                 continue ;;
         esac
-        if [ -f "$dir/compose.yaml" ] && [ "$(head -n 1 "$dir/compose.yaml")" = "$marker" ]; then
+        if is_install "$dir"; then
             existing=1
             return
         fi
@@ -261,8 +277,7 @@ choose_dir() {
 # check_other_install stops the script while the containers of an install in another folder exist: both would share the
 # Compose project, and starting this one would replace them.
 check_other_install() {
-    other=$(docker ps -a --filter "label=com.docker.compose.project=$project" \
-        --format '{{.Label "com.docker.compose.project.working_dir"}}') || fail 'Не удалось получить список контейнеров.'
+    other=$(installed_dirs) || fail 'Не удалось получить список контейнеров.'
     here=$dir
     if [ -d "$dir" ]; then
         here=$(cd "$dir" && pwd -P)

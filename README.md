@@ -67,7 +67,7 @@ curl -fsSL https://github.com/bdumitrua/application-tracker/releases/latest/down
 
 | Что нужно | Как |
 |---|---|
-| Обновить | Запустить ту же команду с той же папкой |
+| Обновить | Запустить ту же команду: установщик сам предложит папку трекера |
 | Сделать копию | Остановить трекер и скопировать папку: [команды](docs/install.md) |
 | Добавить человека | `./tracker user create you@example.com` |
 | Сменить пароль | `./tracker user password you@example.com` |
@@ -88,6 +88,9 @@ docker compose exec app go run ./cmd/tracker user create you@example.com
 
 make check ui-check      # линтеры и тесты
 make install             # установить эту копию кода как релиз
+
+make backup              # копия данных установленного трекера в его папку backups/
+make update              # сделать копию и обновить установленный трекер до последнего релиза
 ```
 
 Правила работы лежат в [AGENTS.md](AGENTS.md), архитектура, решения и ожидаемое поведение каждой части в

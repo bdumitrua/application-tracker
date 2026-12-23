@@ -69,7 +69,7 @@ domain, then Caddy gets the HTTPS certificate, or one in your home network, Tail
 
 | I want to | How |
 |---|---|
-| Update | Run the same command again with the same folder |
+| Update | Run the same command again: the script suggests the folder of the tracker |
 | Back up | Stop the tracker and copy its folder: [the commands](docs/install.md) |
 | Add a person | `./tracker user create you@example.com` |
 | Change a password | `./tracker user password you@example.com` |
@@ -90,6 +90,9 @@ docker compose exec app go run ./cmd/tracker user create you@example.com
 
 make check ui-check      # linters and tests
 make install             # install this checkout like a release
+
+make backup              # copy the data of the installed tracker into its folder backups/
+make update              # back the installed tracker up and update it to the latest release
 ```
 
 [AGENTS.md](AGENTS.md) holds the working rules, [`.agents/memory/`](.agents/memory) the architecture, the decisions and
